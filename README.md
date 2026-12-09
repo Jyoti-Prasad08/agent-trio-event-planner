@@ -1,7 +1,7 @@
 # The Agent Trio — Event Operations & Risk Verification Planner
 
 > **Vertical:** *Multi-Agent Event Operations, Budget Governance & Risk Verification*  
-> **Live Demo:** _Pending deployment (`https://your-vercel-deployment.vercel.app`)_
+> **Live Demo:** https://agent-trio-event-planner-rho.vercel.app/
 
 The Agent Trio is a full-stack Next.js and Gemini planning system that pairs multi-agent collaboration (**Mastermind**, **Workhorse**, **Devil's Advocate**) with a **pure zero-IO deterministic verifier**, an **ID-citation firewall**, **targeted step-level rework**, and a **deterministic Track A fallback planner** that guarantees safe, rule-compliant INR budgets, schedules, and checklists even during API outages.
 
