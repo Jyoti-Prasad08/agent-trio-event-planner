@@ -60,6 +60,16 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
 
+  const contentTypeHeader = request.headers.get("content-type");
+  if (
+    contentTypeHeader === null ||
+    !contentTypeHeader.toLowerCase().includes("application/json")
+  ) {
+    return jsonError(415, {
+      error: "Unsupported Media Type. Content-Type must be application/json.",
+    });
+  }
+
   const contentLengthHeader = request.headers.get("content-length");
   if (contentLengthHeader !== null) {
     const declaredLength = Number(contentLengthHeader);

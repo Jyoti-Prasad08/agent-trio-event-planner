@@ -6,6 +6,7 @@ import { axe, toHaveNoViolations } from "jest-axe";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EventForm } from "../../src/components/EventForm";
 import { ExplainDrawer } from "../../src/components/ExplainDrawer";
+import { PlannerApp } from "../../src/components/PlannerApp";
 import { PlanTabs } from "../../src/components/PlanTabs";
 import { WarRoom } from "../../src/components/WarRoom";
 import { generateFallbackPlan } from "../../src/lib/core/fallbackPlanner";
@@ -371,5 +372,58 @@ describe("PlanTabs & ExplainDrawer accessibility and keyboard navigation", () =>
     });
     expect(within(aside).getByText(secondSchedule.id)).toBeInTheDocument();
     expect(within(aside).getByText(secondSchedule.title)).toBeInTheDocument();
+  });
+
+  it("moves focus to Results on plan completion and restores focus on Explain close", async () => {
+    const sample = createSamplePlanResult();
+    const ndjsonPayload = `${JSON.stringify({
+      type: "final",
+      result: sample,
+      timestamp: "2026-12-09T08:00:00.000Z",
+    })}\n`;
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(ndjsonPayload, {
+        status: 200,
+        headers: { "Content-Type": "application/x-ndjson" },
+      })
+    );
+
+    try {
+      render(<PlannerApp defaultToday={TODAY} />);
+      fireEvent.click(
+        screen.getByRole("button", { name: /Generate Verified Plan/i })
+      );
+
+      const resultsHeading = await screen.findByRole("heading", {
+        name: /Verified Plan:/i,
+      });
+      expect(document.activeElement).toBe(resultsHeading);
+
+      const secondSchedule = sample.plan.schedule[1];
+      expect(secondSchedule).toBeDefined();
+      if (!secondSchedule) {
+        return;
+      }
+
+      const scheduleButton = screen.getByRole("button", {
+        name: new RegExp(secondSchedule.title, "i"),
+      });
+      scheduleButton.focus();
+      fireEvent.click(scheduleButton);
+
+      const explainHeading = screen.getByRole("heading", {
+        name: /Rule Provenance/i,
+      });
+      expect(document.activeElement).toBe(explainHeading);
+
+      const closeButton = screen.getByRole("button", {
+        name: /Close explanation panel/i,
+      });
+      fireEvent.click(closeButton);
+      expect(document.activeElement).toBe(scheduleButton);
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

@@ -20,6 +20,7 @@ vi.mock("../../src/lib/llm/gemini", () => ({
 }));
 
 import { POST } from "../../src/app/api/plan/route";
+import { GET as GET_HEALTH } from "../../src/app/api/health/route";
 
 function futureIsoDate(daysAhead: number): string {
   const d = new Date(Date.now() + daysAhead * 86_400_000);
@@ -66,6 +67,33 @@ describe("POST /api/plan security & validation", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("returns 415 on non-JSON Content-Type", async () => {
+    const req = new Request("http://localhost:3000/api/plan", {
+      method: "POST",
+      headers: {
+        "Content-Type": "text/plain",
+        "x-forwarded-for": "198.51.100.11",
+      },
+      body: JSON.stringify({
+        eventType: "Workshop",
+        eventDate: futureIsoDate(10),
+        budget: 25000,
+        guestCount: 50,
+        venueType: "indoor",
+      }),
+    });
+    const res = await POST(req);
+    expect(res.status).toBe(415);
+  });
+
+  it("returns 200 { status: 'ok' } on GET /api/health without leaking env metadata", async () => {
+    const res = await GET_HEALTH();
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body).toEqual({ status: "ok" });
   });
 
   it("returns 400 on malformed JSON", async () => {

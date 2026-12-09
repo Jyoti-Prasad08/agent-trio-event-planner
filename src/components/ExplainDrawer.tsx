@@ -14,6 +14,7 @@ export interface ExplainDrawerProps {
   selectedItemId: string | null;
   result: PlanResult | null;
   onClose: () => void;
+  headingRef?: React.RefObject<HTMLHeadingElement | null>;
 }
 
 function safeExplain(
@@ -44,6 +45,7 @@ export function ExplainDrawer({
   selectedItemId,
   result,
   onClose,
+  headingRef,
 }: ExplainDrawerProps): React.JSX.Element {
   const explanation = safeExplain(selectedItemId, result);
 
@@ -55,7 +57,13 @@ export function ExplainDrawer({
     >
       <div className="explain-header">
         <div>
-          <h3 className="explain-heading">Rule Provenance</h3>
+          <h3
+            ref={headingRef}
+            tabIndex={-1}
+            className="explain-heading"
+          >
+            Rule Provenance
+          </h3>
           <p className="explain-subtitle">
             Deterministic checks &amp; adversarial audit for selected item
           </p>

@@ -45,6 +45,10 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  poweredByHeader: false,
+  ...(process.env.BUILD_STANDALONE === "true"
+    ? { output: "standalone" as const }
+    : {}),
   async headers() {
     return [
       {

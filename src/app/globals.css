@@ -5,7 +5,7 @@
   --text: #0f172a;
   --text-muted: #475569;
   --border: #cbd5e1;
-  --border-strong: #94a3b8;
+  --border-strong: #64748b;
   --accent: #1d4ed8;
   --accent-hover: #1e40af;
   --accent-soft: #eff6ff;
@@ -354,7 +354,7 @@ body {
   flex-shrink: 0;
   border-radius: 999px;
   border: 2px solid var(--border-strong);
-  background: #cbd5e1;
+  background: #64748b;
   cursor: pointer;
   padding: 2px;
   transition: background-color 0.15s ease;

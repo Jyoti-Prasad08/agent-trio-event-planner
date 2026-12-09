@@ -190,5 +190,9 @@ describe("exportToMarkdown (table and markup injection defense)", () => {
 
     const escaped = escapeMarkdownCell("a|b\nc`d<e>");
     expect(escaped).toBe("a\\|b c\\`d&lt;e&gt;");
+    expect(escapeMarkdownCell("=CMD('calc')")).toBe("\\=CMD('calc')");
+    expect(escapeMarkdownCell("[click](javascript:alert(1))")).toBe(
+      "\\[click\\](javascript:alert(1))"
+    );
   });
 });

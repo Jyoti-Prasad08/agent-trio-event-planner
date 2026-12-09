@@ -20,15 +20,18 @@ const PHASE_ORDER: readonly ChecklistPhase[] = [
  * preventing pipe, newline, backtick, and HTML/tag injection.
  */
 export function escapeMarkdownCell(raw: string): string {
-  return raw
+  const escaped = raw
     .replace(/\r\n|\r|\n/g, " ")
     .replace(/\\/g, "\\\\")
     .replace(/`/g, "\\`")
     .replace(/\|/g, "\\|")
+    .replace(/\[/g, "\\[")
+    .replace(/\]/g, "\\]")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/\s+/g, " ")
     .trim();
+  return /^[=+@]/.test(escaped) ? `\\${escaped}` : escaped;
 }
 
 /**

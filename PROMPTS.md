@@ -264,7 +264,7 @@ The baseline output is scored by the same deterministic verifier as the trio. No
 - The `notes` field is length-limited, stripped of control characters and HTML, and wrapped in `<USER_NOTES>` tags before it reaches any prompt.
 - Every system instruction above states that the content inside those tags is untrusted data.
 - Even if a model is tricked, outputs still pass Zod validation, the firewall, and the verifier, so an injected "approve this plan" cannot override a deterministic violation.
-- `tests/security/injection.test.ts` and the eval's adversarial cases cover this. Results appear in `eval/REPORT.md` and are never hand-edited.
+- `tests/security/api-security.test.ts` and the eval's adversarial cases cover this. Results appear in `eval/REPORT.md` and are never hand-edited.
 
 ## Model and parameter notes
 

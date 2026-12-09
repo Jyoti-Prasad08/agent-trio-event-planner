@@ -83,12 +83,37 @@ export function PlannerApp({
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const resultsHeadingRef = useRef<HTMLHeadingElement>(null);
+  const explainHeadingRef = useRef<HTMLHeadingElement>(null);
+  const lastExplainTriggerRef = useRef<HTMLElement | null>(null);
+  const pendingFocusRef = useRef<"results" | "explain" | "restore" | null>(null);
 
   useEffect(() => {
     return () => {
       abortControllerRef.current?.abort();
     };
   }, []);
+
+  useEffect(() => {
+    const target = pendingFocusRef.current;
+    if (!target) {
+      return;
+    }
+    if (target === "results" && resultsHeadingRef.current) {
+      pendingFocusRef.current = null;
+      resultsHeadingRef.current.focus();
+    } else if (target === "explain" && explainHeadingRef.current) {
+      pendingFocusRef.current = null;
+      explainHeadingRef.current.focus();
+    } else if (target === "restore") {
+      pendingFocusRef.current = null;
+      const trigger = lastExplainTriggerRef.current;
+      if (trigger && trigger.isConnected) {
+        trigger.focus();
+      } else {
+        resultsHeadingRef.current?.focus();
+      }
+    }
+  }, [result, selectedItemId]);
 
   const handleAbort = (): void => {
     abortControllerRef.current?.abort();
@@ -124,6 +149,7 @@ export function PlannerApp({
         });
         break;
       case "final":
+        pendingFocusRef.current = "results";
         setResult(event.result);
         setRoundTraces(event.result.roundTraces);
         setSelectedItemId(event.result.plan.schedule[0]?.id ?? null);
@@ -133,9 +159,6 @@ export function PlannerApp({
             ? `Plan verified and converged in ${event.result.roundTraces.length} round(s).`
             : `Plan completed with ${event.result.unresolved.length} unresolved blocking violation(s).`
         );
-        requestAnimationFrame(() => {
-          resultsHeadingRef.current?.focus();
-        });
         break;
       case "error":
         setErrorMessage(event.error);
@@ -239,6 +262,20 @@ export function PlannerApp({
         setActiveStage(null);
       }
     }
+  };
+
+  const handleSelectItem = (itemId: string): void => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement) {
+      lastExplainTriggerRef.current = active;
+    }
+    pendingFocusRef.current = "explain";
+    setSelectedItemId(itemId);
+  };
+
+  const handleCloseExplain = (): void => {
+    pendingFocusRef.current = "restore";
+    setSelectedItemId(null);
   };
 
   const handleToggleChecklistItem = (itemId: string): void => {
@@ -354,14 +391,15 @@ export function PlannerApp({
             <PlanTabs
               result={result}
               selectedItemId={selectedItemId}
-              onSelectItem={(itemId) => setSelectedItemId(itemId)}
+              onSelectItem={handleSelectItem}
               checkedChecklistIds={checkedChecklistIds}
               onToggleChecklistItem={handleToggleChecklistItem}
             />
             <ExplainDrawer
               selectedItemId={selectedItemId}
               result={result}
-              onClose={() => setSelectedItemId(null)}
+              onClose={handleCloseExplain}
+              headingRef={explainHeadingRef}
             />
           </div>
         </section>
