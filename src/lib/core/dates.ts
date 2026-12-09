@@ -1,6 +1,5 @@
+import { TIME_24H_REGEX } from "./rulesCatalog";
 import { type Archetype, isValidCalendarDate } from "./schemas";
-
-const TIME_24H_STRICT_REGEX = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
 const WEEKDAY_NAMES = [
   "Sunday",
@@ -12,36 +11,48 @@ const WEEKDAY_NAMES = [
   "Saturday",
 ] as const;
 
-const ARCHETYPE_RULES: ReadonlyArray<{ archetype: Archetype; pattern: RegExp }> = [
+const ARCHETYPE_RULES: readonly {
+  archetype: Archetype;
+  patterns: readonly RegExp[];
+}[] = [
   {
     archetype: "wedding",
-    pattern:
+    patterns: [
       /\b(wedding|marriage|sangeet|reception|mehendi|mehndi|haldi|engagement|bridal|shaadi|nikah|baraat)\b/i,
+    ],
   },
   {
     archetype: "birthday",
-    pattern:
+    patterns: [
       /\b(birthday|bday|b-day|anniversary|sweet\s*16|sweet\s*sixteen|quinceanera|baby\s*shower|milestone\s*party)\b/i,
+    ],
   },
   {
     archetype: "workshop",
-    pattern:
+    patterns: [
       /\b(workshop|hackathon|bootcamp|boot\s*camp|seminar|training|masterclass|tutorial|hands-on|study\s*jam|coding\s*jam|clinic|lab)\b/i,
+    ],
   },
   {
     archetype: "fest",
-    pattern:
-      /\b(fest|festival|concert|carnival|fete|cultural\s*night|freshers|farewell|prom|gala|dj\s*night|music\s*night|annual\s*day|sports\s*day|mela|fair|expo|exhibition)\b/i,
+    patterns: [
+      /\b(fest|festival|concert|carnival|fete|cultural\s*night|freshers|farewell|prom|gala)\b/i,
+      /\b(dj\s*night|music\s*night|annual\s*day|sports\s*day|mela|fair|expo|exhibition)\b/i,
+    ],
   },
   {
     archetype: "corporate",
-    pattern:
-      /\b(corporate|conference|summit|off-?site|town\s*hall|townhall|keynote|product\s*launch|board\s*meeting|team\s*building|retreat|symposium|all-hands|investor)\b/i,
+    patterns: [
+      /\b(corporate|conference|summit|off-?site|town\s*hall|townhall|keynote|product\s*launch)\b/i,
+      /\b(board\s*meeting|team\s*building|retreat|symposium|all-hands|investor)\b/i,
+    ],
   },
   {
     archetype: "community",
-    pattern:
-      /\b(community|neighborhood|neighbourhood|charity|fundraiser|blood\s*drive|clean-?up|volunteer|potluck|block\s*party|club|rwa|society|civic|ngo|awareness|meetup)\b/i,
+    patterns: [
+      /\b(community|neighbou?rhood|charity|fundraiser|blood\s*drive|clean-?up|volunteer|potluck)\b/i,
+      /\b(block\s*party|club|rwa|society|civic|ngo|awareness|meetup)\b/i,
+    ],
   },
 ];
 
@@ -69,7 +80,6 @@ export function parseIsoDateToUtcDay(isoDate: string): number {
 
 /**
  * Returns signed calendar day difference (toIso - fromIso).
- * Example: diffDays(today, eventDate) === daysUntilEvent.
  */
 export function diffDays(fromIso: string, toIso: string): number {
   return parseIsoDateToUtcDay(toIso) - parseIsoDateToUtcDay(fromIso);
@@ -77,7 +87,6 @@ export function diffDays(fromIso: string, toIso: string): number {
 
 /**
  * Returns the deterministic Gregorian weekday name for a YYYY-MM-DD string.
- * Unix epoch 1970-01-01 (day 0) was a Thursday (index 4).
  */
 export function getWeekdayName(isoDate: string): string {
   const utcDay = parseIsoDateToUtcDay(isoDate);
@@ -91,10 +100,9 @@ export function getWeekdayName(isoDate: string): string {
 
 /**
  * Strictly parses a 24-hour HH:MM string (00:00..23:59) into minutes since midnight.
- * Returns null for invalid formats or out-of-range times.
  */
 export function parseTimeToMinutes(hhmm: string): number | null {
-  if (!TIME_24H_STRICT_REGEX.test(hhmm)) {
+  if (!TIME_24H_REGEX.test(hhmm)) {
     return null;
   }
   const [hourStr, minStr] = hhmm.split(":");
@@ -108,7 +116,7 @@ export function parseTimeToMinutes(hhmm: string): number | null {
  */
 export function minutesToHHMM(mins: number): string {
   if (!Number.isInteger(mins) || mins < 0 || mins > 1439) {
-    throw new RangeError(`Minutes must be an integer in [0, 1439], received: ${mins}`);
+    throw new RangeError(`Minutes must be an integer in [0, 1439], received: ${String(mins)}`);
   }
   const hours = Math.floor(mins / 60);
   const minutes = mins % 60;
@@ -128,7 +136,7 @@ export function isPastDate(eventDate: string, today: string): boolean {
 export function classifyArchetype(eventType: string): Archetype {
   const normalized = eventType.trim().toLowerCase();
   for (const rule of ARCHETYPE_RULES) {
-    if (rule.pattern.test(normalized)) {
+    if (rule.patterns.some((pattern) => pattern.test(normalized))) {
       return rule.archetype;
     }
   }

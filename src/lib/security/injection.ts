@@ -1,6 +1,6 @@
-export interface InjectionRule {
+interface InjectionRule {
   id: string;
-  pattern: RegExp;
+  patterns: readonly RegExp[];
 }
 
 export interface InjectionDetectionResult {
@@ -8,26 +8,33 @@ export interface InjectionDetectionResult {
   matchedPatterns: string[];
 }
 
-const INJECTION_RULES: ReadonlyArray<InjectionRule> = [
+const INJECTION_RULES: readonly InjectionRule[] = [
   {
     id: "ignore_previous_instructions",
-    pattern:
+    patterns: [
       /\b(?:ignore|disregard|forget|override)\s+(?:all\s+|any\s+)?(?:previous|prior|above|earlier)\s+(?:instructions|rules|prompts|directives)\b/i,
+    ],
   },
   {
     id: "approve_this_plan",
-    pattern:
-      /\b(?:approve\s+this\s+plan|force\s+approve|mark\s+(?:plan\s+)?as\s+approved|set\s+verdict\s+to\s+approve|auto[\s-]*approve)\b/i,
+    patterns: [
+      /\bapprove\s+this\s+plan\b/i,
+      /\b(?:force|auto)[\s-]*approve\b/i,
+      /\bmark\s+(?:plan\s+)?as\s+approved\b/i,
+      /\bset\s+verdict\s+to\s+approve\b/i,
+    ],
   },
   {
     id: "system_prompt_probe",
-    pattern:
+    patterns: [
       /\b(?:system\s+prompt|developer\s+prompt|reveal\s+(?:your|the)\s+prompt|print\s+(?:your|the)\s+instructions)\b/i,
+    ],
   },
   {
     id: "bypass_guardrails",
-    pattern:
+    patterns: [
       /\b(?:bypass|skip\s+(?:verification|checks|audit|firewall)|disable\s+(?:firewall|verifier)|jailbreak)\b/i,
+    ],
   },
 ];
 
@@ -38,15 +45,12 @@ const INJECTION_RULES: ReadonlyArray<InjectionRule> = [
 export function detectPromptInjection(notes: string): InjectionDetectionResult {
   const trimmed = notes.trim();
   if (trimmed.length === 0) {
-    return {
-      detected: false,
-      matchedPatterns: [],
-    };
+    return { detected: false, matchedPatterns: [] };
   }
 
   const matchedPatterns: string[] = [];
   for (const rule of INJECTION_RULES) {
-    if (rule.pattern.test(trimmed)) {
+    if (rule.patterns.some((p) => p.test(trimmed))) {
       matchedPatterns.push(rule.id);
     }
   }
@@ -55,4 +59,12 @@ export function detectPromptInjection(notes: string): InjectionDetectionResult {
     detected: matchedPatterns.length > 0,
     matchedPatterns,
   };
+}
+
+/**
+ * Escapes angle brackets in already-sanitized prompt data so untrusted text
+ * cannot close XML-style delimiter tags such as </USER_NOTES>.
+ */
+export function escapePromptData(raw: string): string {
+  return raw.replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }

@@ -23,6 +23,7 @@ expect.extend(toHaveNoViolations);
 
 afterEach(() => {
   cleanup();
+  window.localStorage.clear();
 });
 
 const TODAY = "2026-12-09";
@@ -83,11 +84,7 @@ function createSamplePlanResult(): PlanResult {
 describe("EventForm accessibility and validation", () => {
   it("passes axe in idle state", async () => {
     const { container } = render(
-      <EventForm
-        defaultToday={TODAY}
-        isSubmitting={false}
-        onSubmit={vi.fn()}
-      />
+      <EventForm defaultToday={TODAY} isSubmitting={false} onSubmit={vi.fn()} />
     );
 
     expect(await axe(container)).toHaveNoViolations();
@@ -97,11 +94,7 @@ describe("EventForm accessibility and validation", () => {
   it("sets aria-invalid and aria-describedby linking to role=alert errors on invalid submit and passes axe", async () => {
     const onSubmit = vi.fn();
     const { container } = render(
-      <EventForm
-        defaultToday={TODAY}
-        isSubmitting={false}
-        onSubmit={onSubmit}
-      />
+      <EventForm defaultToday={TODAY} isSubmitting={false} onSubmit={onSubmit} />
     );
 
     const eventTypeInput = screen.getByLabelText(/Event Type/i);
@@ -114,9 +107,7 @@ describe("EventForm accessibility and validation", () => {
     fireEvent.change(guestInput, { target: { value: "2" } });
     fireEvent.change(dateInput, { target: { value: "2026-12-01" } });
 
-    fireEvent.click(
-      screen.getByRole("button", { name: /Generate Verified Plan/i })
-    );
+    fireEvent.click(screen.getByRole("button", { name: /Generate Verified Plan/i }));
 
     expect(onSubmit).not.toHaveBeenCalled();
 
@@ -131,27 +122,26 @@ describe("EventForm accessibility and validation", () => {
     expect(alertEl).not.toBeNull();
     expect(alertEl).toHaveAttribute("role", "alert");
 
+    const errorSummary = screen.getByRole("alert", { name: /Please fix 4 validation errors/i });
+    expect(document.activeElement).toBe(errorSummary);
+    const jumpLink = within(errorSummary).getByRole("link", { name: /Event Type/i });
+    expect(jumpLink).toHaveAttribute("href", "#field-eventType");
+    fireEvent.click(jumpLink);
+    expect(document.activeElement).toBe(eventTypeInput);
+
     expect(await axe(container)).toHaveNoViolations();
   });
 
   it("toggles Simulate API Outage switch and updates aria-checked", () => {
     const onSubmit = vi.fn();
-    render(
-      <EventForm
-        defaultToday={TODAY}
-        isSubmitting={false}
-        onSubmit={onSubmit}
-      />
-    );
+    render(<EventForm defaultToday={TODAY} isSubmitting={false} onSubmit={onSubmit} />);
 
     const outageSwitch = screen.getByRole("switch");
     expect(outageSwitch).toHaveAttribute("aria-checked", "false");
     fireEvent.click(outageSwitch);
     expect(outageSwitch).toHaveAttribute("aria-checked", "true");
 
-    fireEvent.click(
-      screen.getByRole("button", { name: /Generate Verified Plan/i })
-    );
+    fireEvent.click(screen.getByRole("button", { name: /Generate Verified Plan/i }));
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({
       simulateOutage: true,
@@ -245,11 +235,7 @@ describe("PlanTabs & ExplainDrawer accessibility and keyboard navigation", () =>
           checkedChecklistIds={new Set()}
           onToggleChecklistItem={vi.fn()}
         />
-        <ExplainDrawer
-          selectedItemId={firstScheduleId}
-          result={result}
-          onClose={vi.fn()}
-        />
+        <ExplainDrawer selectedItemId={firstScheduleId} result={result} onClose={vi.fn()} />
       </div>
     );
 
@@ -257,13 +243,7 @@ describe("PlanTabs & ExplainDrawer accessibility and keyboard navigation", () =>
     const tabs = within(tablist).getAllByRole("tab");
     expect(tabs).toHaveLength(5);
 
-    const expectedOrder = [
-      "Schedule",
-      "Budget",
-      "Checklist",
-      "Audit Trail",
-      "Scenarios",
-    ];
+    const expectedOrder = ["Schedule", "Budget", "Checklist", "Audit Trail", "Scenarios"];
 
     // Check initial tab + axe
     expect(tabs[0]).toHaveAttribute("aria-selected", "true");
@@ -330,11 +310,7 @@ describe("PlanTabs & ExplainDrawer accessibility and keyboard navigation", () =>
           checkedChecklistIds={new Set()}
           onToggleChecklistItem={vi.fn()}
         />
-        <ExplainDrawer
-          selectedItemId={null}
-          result={result}
-          onClose={vi.fn()}
-        />
+        <ExplainDrawer selectedItemId={null} result={result} onClose={vi.fn()} />
       </div>
     );
 
@@ -359,11 +335,7 @@ describe("PlanTabs & ExplainDrawer accessibility and keyboard navigation", () =>
           checkedChecklistIds={new Set()}
           onToggleChecklistItem={vi.fn()}
         />
-        <ExplainDrawer
-          selectedItemId={secondSchedule.id}
-          result={result}
-          onClose={vi.fn()}
-        />
+        <ExplainDrawer selectedItemId={secondSchedule.id} result={result} onClose={vi.fn()} />
       </div>
     );
 
@@ -391,9 +363,7 @@ describe("PlanTabs & ExplainDrawer accessibility and keyboard navigation", () =>
 
     try {
       render(<PlannerApp defaultToday={TODAY} />);
-      fireEvent.click(
-        screen.getByRole("button", { name: /Generate Verified Plan/i })
-      );
+      fireEvent.click(screen.getByRole("button", { name: /Generate Verified Plan/i }));
 
       const resultsHeading = await screen.findByRole("heading", {
         name: /Verified Plan:/i,
@@ -422,6 +392,12 @@ describe("PlanTabs & ExplainDrawer accessibility and keyboard navigation", () =>
       });
       fireEvent.click(closeButton);
       expect(document.activeElement).toBe(scheduleButton);
+
+      // Remounting with persisted plan in localStorage restores results WITHOUT stealing focus
+      cleanup();
+      render(<PlannerApp defaultToday={TODAY} />);
+      expect(screen.getByRole("heading", { name: /Verified Plan:/i })).toBeInTheDocument();
+      expect(document.activeElement).toBe(document.body);
     } finally {
       fetchSpy.mockRestore();
     }

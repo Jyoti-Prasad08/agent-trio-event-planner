@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { validateChecklistDag, validateTaskGraphDag } from "../../src/lib/core/dag";
-import {
-  buildFallbackTaskGraph,
-  generateFallbackPlan,
-} from "../../src/lib/core/fallbackPlanner";
+import { buildFallbackTaskGraph, generateFallbackPlan } from "../../src/lib/core/fallbackPlanner";
 import {
   type Archetype,
   type EventInput,
@@ -16,7 +13,7 @@ const TODAY = "2026-12-09";
 const TWO_WEEKS_LATER = "2026-12-23"; // 14 days away
 
 describe("fallbackPlanner (Track A)", () => {
-  const archetypeCases: Array<{ archetype: Archetype; input: EventInput }> = [
+  const archetypeCases: { archetype: Archetype; input: EventInput }[] = [
     {
       archetype: "fest",
       input: {
@@ -97,26 +94,16 @@ describe("fallbackPlanner (Track A)", () => {
       const checklistValidation = validateChecklistDag(result.plan.checklist);
       expect(checklistValidation.valid).toBe(true);
 
-      const totalAllocated = result.plan.budget.reduce(
-        (sum, item) => sum + item.allocated,
-        0
-      );
+      const totalAllocated = result.plan.budget.reduce((sum, item) => sum + item.allocated, 0);
       expect(totalAllocated).toBe(testCase.input.budget);
 
-      const contingency = result.plan.budget.find((b) =>
-        /contingency/i.test(b.category)
-      );
+      const contingency = result.plan.budget.find((b) => /contingency/i.test(b.category));
       expect(contingency).toBeDefined();
       expect((contingency?.allocated ?? 0) * 100).toBeGreaterThanOrEqual(
         testCase.input.budget * 10
       );
 
-      const violations = verifyPlan(
-        testCase.input,
-        result.plan,
-        result.taskGraph,
-        TODAY
-      );
+      const violations = verifyPlan(testCase.input, result.plan, result.taskGraph, TODAY);
       const blocking = violations.filter((v) => v.severity === "blocking");
       expect(blocking).toEqual([]);
 
@@ -127,9 +114,7 @@ describe("fallbackPlanner (Track A)", () => {
     }
 
     // Ensure distinct domain schedules across archetypes
-    const serialized = Array.from(scheduleTitlesByArchetype.values()).map((arr) =>
-      arr.join("|")
-    );
+    const serialized = Array.from(scheduleTitlesByArchetype.values()).map((arr) => arr.join("|"));
     expect(new Set(serialized).size).toBe(6);
   });
 
@@ -144,7 +129,7 @@ describe("fallbackPlanner (Track A)", () => {
       },
       TODAY
     );
-    expect(minimalBirthdayGraph.steps.length).toBe(4);
+    expect(minimalBirthdayGraph.steps).toHaveLength(4);
     expect(validateTaskGraphDag(minimalBirthdayGraph).valid).toBe(true);
 
     const maxComplexityFestGraph = buildFallbackTaskGraph(
@@ -157,7 +142,7 @@ describe("fallbackPlanner (Track A)", () => {
       },
       TODAY
     );
-    expect(maxComplexityFestGraph.steps.length).toBe(8);
+    expect(maxComplexityFestGraph.steps).toHaveLength(8);
     expect(validateTaskGraphDag(maxComplexityFestGraph).valid).toBe(true);
     const stepIds = maxComplexityFestGraph.steps.map((s) => s.id);
     expect(stepIds).toContain("step-safety-crowd");
@@ -209,9 +194,7 @@ describe("fallbackPlanner (Track A)", () => {
     expect(plan.budget.reduce((sum, item) => sum + item.allocated, 0)).toBe(5000);
     const catering = plan.budget.find((b) => b.id === "bud-catering");
     expect(catering?.allocated).toBe(0);
-    expect(
-      plan.checklist.some((c) => /zero-cost|in-kind|sponsor|byo/i.test(c.task))
-    ).toBe(true);
+    expect(plan.checklist.some((c) => /zero-cost|in-kind|sponsor|byo/i.test(c.task))).toBe(true);
   });
 
   it("handles event in 2 days by compressing lead times and adding expedited sprint task", () => {
@@ -231,9 +214,9 @@ describe("fallbackPlanner (Track A)", () => {
         expect(Math.abs(item.dueOffsetDays)).toBeLessThanOrEqual(2);
       }
     }
-    expect(
-      plan.checklist.some((c) => /expedited|accelerated/i.test(`${c.task} ${c.note}`))
-    ).toBe(true);
+    expect(plan.checklist.some((c) => /expedited|accelerated/i.test(`${c.task} ${c.note}`))).toBe(
+      true
+    );
   });
 
   it("handles outdoor 300-guest fest with marshals, permits, rain canopy, and 0 blocking violations", () => {
@@ -247,9 +230,7 @@ describe("fallbackPlanner (Track A)", () => {
     const { taskGraph, plan } = generateFallbackPlan(input, TODAY);
     const violations = verifyPlan(input, plan, taskGraph, TODAY);
     expect(violations.filter((v) => v.severity === "blocking")).toEqual([]);
-    const combinedChecklist = plan.checklist
-      .map((c) => `${c.task} ${c.note}`)
-      .join(" ");
+    const combinedChecklist = plan.checklist.map((c) => `${c.task} ${c.note}`).join(" ");
     expect(combinedChecklist).toMatch(/marshal/i);
     expect(combinedChecklist).toMatch(/permit|noc/i);
     expect(combinedChecklist).toMatch(/canopy|rain|waterproof/i);
@@ -282,12 +263,8 @@ describe("fallbackPlanner (Track A)", () => {
     const violations = verifyPlan(input, plan, taskGraph, TODAY);
     expect(violations.filter((v) => v.severity === "blocking")).toEqual([]);
     expect(plan.budget.reduce((sum, item) => sum + item.allocated, 0)).toBe(45000);
-    expect(plan.schedule.length).toBe(4);
-    expect(
-      plan.schedule.some((s) => /vegetarian\/vegan/i.test(s.note))
-    ).toBe(true);
-    expect(
-      plan.checklist.some((c) => /livestream/i.test(`${c.task} ${c.note}`))
-    ).toBe(true);
+    expect(plan.schedule).toHaveLength(4);
+    expect(plan.schedule.some((s) => /vegetarian\/vegan/i.test(s.note))).toBe(true);
+    expect(plan.checklist.some((c) => /livestream/i.test(`${c.task} ${c.note}`))).toBe(true);
   });
 });

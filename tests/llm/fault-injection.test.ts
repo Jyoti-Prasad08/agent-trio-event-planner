@@ -53,13 +53,15 @@ describe("Gemini client fault injection", () => {
       baseBackoffMs: 1,
       maxRetries: 2,
       timeoutMs: 500,
-      generateFn: async (req) => {
+      generateFn: (req) => {
         calls.push(req.model);
         seenRequests.push(req);
         if (calls.length < 3) {
-          throw makeStatusError(429, "429 RESOURCE_EXHAUSTED: rate limit exceeded");
+          return Promise.reject(
+            makeStatusError(429, "429 RESOURCE_EXHAUSTED: rate limit exceeded")
+          );
         }
-        return JSON.stringify({ title: "Recovered Event", count: 5 });
+        return Promise.resolve(JSON.stringify({ title: "Recovered Event", count: 5 }));
       },
     });
 
@@ -91,12 +93,12 @@ describe("Gemini client fault injection", () => {
       baseBackoffMs: 0,
       maxRetries: 2,
       timeoutMs: 500,
-      generateFn: async (req) => {
+      generateFn: (req) => {
         calls.push(req.model);
         if (req.model === PRIMARY_MODEL) {
-          throw makeStatusError(503, "503 Service Unavailable");
+          return Promise.reject(makeStatusError(503, "503 Service Unavailable"));
         }
-        return JSON.stringify({ title: "Fallback Success", count: 2 });
+        return Promise.resolve(JSON.stringify({ title: "Fallback Success", count: 2 }));
       },
     });
 
@@ -111,12 +113,7 @@ describe("Gemini client fault injection", () => {
       expect(result.modelUsed).toBe(FALLBACK_MODEL);
       expect(result.attempts).toBe(4);
     }
-    expect(calls).toEqual([
-      PRIMARY_MODEL,
-      PRIMARY_MODEL,
-      PRIMARY_MODEL,
-      FALLBACK_MODEL,
-    ]);
+    expect(calls).toEqual([PRIMARY_MODEL, PRIMARY_MODEL, PRIMARY_MODEL, FALLBACK_MODEL]);
   });
 
   it("classifies per-attempt deadline exceeded as 'timeout' and falls back cleanly", async () => {
@@ -151,12 +148,7 @@ describe("Gemini client fault injection", () => {
       expect(result.attempts).toBe(4);
       expect(result.message.toLowerCase()).toContain("timed out");
     }
-    expect(calls).toEqual([
-      PRIMARY_MODEL,
-      PRIMARY_MODEL,
-      FALLBACK_MODEL,
-      FALLBACK_MODEL,
-    ]);
+    expect(calls).toEqual([PRIMARY_MODEL, PRIMARY_MODEL, FALLBACK_MODEL, FALLBACK_MODEL]);
   });
 
   it("recovers on fallback model when primary times out", async () => {
@@ -199,7 +191,7 @@ describe("Gemini client fault injection", () => {
       fallbackModel: FALLBACK_MODEL,
       baseBackoffMs: 0,
       maxRetries: 2,
-      generateFn: async () => "Sure! Here is a non-JSON response that cannot be parsed.",
+      generateFn: () => Promise.resolve("Sure! Here is a non-JSON response that cannot be parsed."),
     });
 
     const result = await client.generateStructured({
@@ -218,7 +210,7 @@ describe("Gemini client fault injection", () => {
     const client = createGeminiClient({
       primaryModel: PRIMARY_MODEL,
       baseBackoffMs: 0,
-      generateFn: async () => '```json\n{"title":"Fenced JSON","count":3}\n```',
+      generateFn: () => Promise.resolve('```json\n{"title":"Fenced JSON","count":3}\n```'),
     });
 
     const result = await client.generateStructured({
@@ -238,7 +230,7 @@ describe("Gemini client fault injection", () => {
       fallbackModel: FALLBACK_MODEL,
       baseBackoffMs: 0,
       maxRetries: 2,
-      generateFn: async () => JSON.stringify({ title: "", count: 0 }),
+      generateFn: () => Promise.resolve(JSON.stringify({ title: "", count: 0 })),
     });
 
     const result = await client.generateStructured({
@@ -262,14 +254,14 @@ describe("Gemini client fault injection", () => {
       fallbackModel: FALLBACK_MODEL,
       baseBackoffMs: 100,
       maxRetries: 2,
-      generateFn: async (req) => {
+      generateFn: (req) => {
         calls.push(req.model);
         const err = makeStatusError(
           401,
           `401 Unauthorized for https://generativelanguage.googleapis.com/v1?key=${leakedKey} using Bearer tok_secret_999`
         );
         err.stack = `Error: ${err.message}\n    at internalAuth (D:\\app\\secret.ts:99:1)`;
-        throw err;
+        return Promise.reject(err);
       },
     });
 

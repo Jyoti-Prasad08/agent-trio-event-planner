@@ -7,9 +7,9 @@ import {
   type TaskStep,
 } from "../core/schemas";
 import type { LlmClient, LlmFailureReason } from "../llm/types";
-import { buildSharedContextBlock, MASTERMIND_SYSTEM_PROMPT } from "./prompts";
+import { MASTERMIND_SYSTEM_PROMPT, buildSharedContextBlock } from "./prompts";
 
-export type MastermindFailureReason = LlmFailureReason | "invalid_task_graph_dag";
+type MastermindFailureReason = LlmFailureReason | "invalid_task_graph_dag";
 
 export type MastermindResult =
   | {
@@ -31,12 +31,10 @@ export interface RunMastermindParams {
   input: EventInput;
   archetype: Archetype;
   today: string;
+  abortSignal?: AbortSignal | undefined;
 }
 
-function buildMastermindPrompt(
-  sharedContext: string,
-  previousErrors?: string[]
-): string {
+function buildMastermindPrompt(sharedContext: string, previousErrors?: string[]): string {
   const basePrompt = [
     sharedContext,
     "",
@@ -52,73 +50,82 @@ function buildMastermindPrompt(
     basePrompt,
     "",
     "CORRECTION REQUIRED: Your previous TaskGraph failed deterministic DAG validation with these errors:",
-    ...previousErrors.map((err, idx) => `${idx + 1}. ${err}`),
+    ...previousErrors.map((err, idx) => `${String(idx + 1)}. ${err}`),
     "Fix ALL listed errors. Ensure dependsOn only references earlier steps, has zero cycles, zero dangling IDs, and includes budget, schedule, checklist, and exactly one devils_advocate audit step.",
   ].join("\n");
+}
+
+type MastermindAttemptOutcome =
+  | { kind: "success"; result: MastermindResult }
+  | { kind: "llm_fail"; result: MastermindResult }
+  | { kind: "dag_invalid"; errors: string[]; attempts: number };
+
+function validateMastermindResult(
+  data: TaskGraph,
+  attempts: number,
+  modelUsed: string
+): MastermindAttemptOutcome {
+  const dag = validateTaskGraphDag(data);
+  return dag.valid
+    ? {
+        kind: "success",
+        result: { ok: true, taskGraph: data, layers: dag.layers, attempts, modelUsed },
+      }
+    : { kind: "dag_invalid", errors: dag.errors, attempts };
+}
+
+async function runMastermindAttempt(
+  client: LlmClient,
+  prompt: string,
+  abortSignal?: AbortSignal
+): Promise<MastermindAttemptOutcome> {
+  const llmResult = await client.generateStructured({
+    systemInstruction: MASTERMIND_SYSTEM_PROMPT,
+    prompt,
+    schema: TaskGraphSchema,
+    temperature: 0.3,
+    abortSignal,
+  });
+  if (!llmResult.ok) {
+    return {
+      kind: "llm_fail",
+      result: {
+        ok: false,
+        reason: llmResult.reason,
+        message: llmResult.message,
+        attempts: llmResult.attempts,
+      },
+    };
+  }
+  return validateMastermindResult(llmResult.data, llmResult.attempts, llmResult.modelUsed);
 }
 
 /**
  * Runs Mastermind to decompose the event brief into a TaskGraph and validates
  * the DAG deterministically. Retries once with error feedback if cyclic/dangling.
  */
-export async function runMastermind(
-  params: RunMastermindParams
-): Promise<MastermindResult> {
-  const sharedContext = buildSharedContextBlock(
-    params.input,
-    params.archetype,
-    params.today
-  );
-
+export async function runMastermind(params: RunMastermindParams): Promise<MastermindResult> {
+  const sharedContext = buildSharedContextBlock(params.input, params.archetype, params.today);
   let totalAttempts = 0;
   let lastDagErrors: string[] | undefined;
 
   for (let pass = 1; pass <= 2; pass += 1) {
     const prompt = buildMastermindPrompt(sharedContext, lastDagErrors);
-    const llmResult = await params.client.generateStructured({
-      systemInstruction: MASTERMIND_SYSTEM_PROMPT,
-      prompt,
-      schema: TaskGraphSchema,
-      temperature: 0.3,
-    });
-
-    totalAttempts += llmResult.attempts;
-
-    if (!llmResult.ok) {
+    const outcome = await runMastermindAttempt(params.client, prompt, params.abortSignal);
+    if (outcome.kind !== "dag_invalid") {
       return {
-        ok: false,
-        reason: llmResult.reason,
-        message: llmResult.message,
-        attempts: totalAttempts,
+        ...outcome.result,
+        attempts: totalAttempts + outcome.result.attempts,
       };
     }
-
-    const dagValidation = validateTaskGraphDag(llmResult.data);
-    if (dagValidation.valid) {
-      return {
-        ok: true,
-        taskGraph: llmResult.data,
-        layers: dagValidation.layers,
-        attempts: totalAttempts,
-        modelUsed: llmResult.modelUsed,
-      };
-    }
-
-    lastDagErrors = dagValidation.errors;
-    if (pass === 2) {
-      return {
-        ok: false,
-        reason: "invalid_task_graph_dag",
-        message: `TaskGraph DAG validation failed after retry: ${dagValidation.errors.join("; ")}`,
-        attempts: totalAttempts,
-      };
-    }
+    totalAttempts += outcome.attempts;
+    lastDagErrors = outcome.errors;
   }
 
   return {
     ok: false,
     reason: "invalid_task_graph_dag",
-    message: "Mastermind failed to produce a valid TaskGraph DAG.",
+    message: `TaskGraph DAG validation failed after retry: ${(lastDagErrors ?? []).join("; ")}`,
     attempts: totalAttempts,
   };
 }

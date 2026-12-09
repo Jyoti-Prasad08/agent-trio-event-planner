@@ -9,17 +9,19 @@ import {
 } from "../core/schemas";
 import type { LlmClient, LlmFailureReason } from "../llm/types";
 import {
-  buildSharedContextBlock,
   DEVILS_ADVOCATE_SYSTEM_PROMPT,
+  buildSharedContextBlock,
   serializePlanCompactForAudit,
   serializeStepsForAudit,
   serializeVerifierViolationsForAudit,
 } from "./prompts";
 
-const MISSING_ITEM_EVIDENCE_REGEX =
-  /\b(missing|lack(?:s|ing)?|no\s+|absent|omit(?:ted|s)?|without|unaddressed|gap|forgot|not\s+(?:covered|included|present|addressed|specified|assigned))\b/i;
+const MISSING_ITEM_EVIDENCE_PATTERNS: readonly RegExp[] = [
+  /\b(missing|lack(?:s|ing)?|no\s+|absent|omit(?:ted|s)?|without|unaddressed|gap|forgot)\b/i,
+  /\bnot\s+(?:covered|included|present|addressed|specified|assigned)\b/i,
+];
 
-export interface FirewallResult {
+interface FirewallResult {
   survivingFindings: DevilsAdvocateFinding[];
   droppedFindings: DevilsAdvocateFinding[];
   firewallDroppedCount: number;
@@ -33,6 +35,7 @@ export interface RunDevilsAdvocateParams {
   taskGraph: TaskGraph;
   plan: Plan;
   deterministicViolations: Violation[];
+  abortSignal?: AbortSignal | undefined;
 }
 
 export type DevilsAdvocateResult =
@@ -44,6 +47,7 @@ export type DevilsAdvocateResult =
       survivingFindings: DevilsAdvocateFinding[];
       mergedViolations: Violation[];
       attempts: number;
+      fallbackStepIds?: string[] | undefined;
     }
   | {
       ok: false;
@@ -52,13 +56,25 @@ export type DevilsAdvocateResult =
       attempts: number;
     };
 
+function isFindingGrounded(
+  finding: DevilsAdvocateFinding,
+  validStepIds: ReadonlySet<string>,
+  validItemIds: ReadonlySet<string>
+): boolean {
+  if (!validStepIds.has(finding.targetStepId)) {
+    return false;
+  }
+  if (finding.itemIds.length === 0) {
+    const combined = `${finding.issue} ${finding.evidence} ${finding.suggestedFix}`;
+    return MISSING_ITEM_EVIDENCE_PATTERNS.some((p) => p.test(combined));
+  }
+  return finding.itemIds.every((id) => validItemIds.has(id));
+}
+
 /**
  * Pure deterministic firewall for Devil's Advocate findings.
- * Drops any finding whose targetStepId does not exist in taskGraph,
- * whose itemIds cite non-existent IDs in the plan, or that uses empty itemIds
- * without describing a genuinely missing item.
  */
-export function applyDevilsAdvocateFirewall(
+function applyDevilsAdvocateFirewall(
   findings: DevilsAdvocateFinding[],
   taskGraph: TaskGraph,
   plan: Plan
@@ -72,32 +88,13 @@ export function applyDevilsAdvocateFirewall(
 
   const survivingFindings: DevilsAdvocateFinding[] = [];
   const droppedFindings: DevilsAdvocateFinding[] = [];
-
   for (const finding of findings) {
-    if (!validStepIds.has(finding.targetStepId)) {
-      droppedFindings.push(finding);
-      continue;
-    }
-
-    if (finding.itemIds.length === 0) {
-      const combinedText = `${finding.issue} ${finding.evidence} ${finding.suggestedFix}`;
-      if (!MISSING_ITEM_EVIDENCE_REGEX.test(combinedText)) {
-        droppedFindings.push(finding);
-        continue;
-      }
+    if (isFindingGrounded(finding, validStepIds, validItemIds)) {
       survivingFindings.push(finding);
-      continue;
-    }
-
-    const allIdsExist = finding.itemIds.every((id) => validItemIds.has(id));
-    if (!allIdsExist) {
+    } else {
       droppedFindings.push(finding);
-      continue;
     }
-
-    survivingFindings.push(finding);
   }
-
   return {
     survivingFindings,
     droppedFindings,
@@ -105,13 +102,8 @@ export function applyDevilsAdvocateFirewall(
   };
 }
 
-function buildCitationSignature(
-  rule: string,
-  targetStepId: string,
-  itemIds: string[]
-): string {
-  const sortedIds = [...itemIds].sort().join(",");
-  return `${rule.toUpperCase()}::${targetStepId}::${sortedIds}`;
+function buildCitationSignature(rule: string, targetStepId: string, itemIds: string[]): string {
+  return `${rule.toUpperCase()}::${targetStepId}::${[...itemIds].sort((a, b) => a.localeCompare(b)).join(",")}`;
 }
 
 function convertFindingToViolation(
@@ -122,17 +114,11 @@ function convertFindingToViolation(
   let uniqueId = baseId;
   let suffix = 2;
   while (usedIds.has(uniqueId)) {
-    uniqueId = `${baseId}-${suffix}`;
+    uniqueId = `${baseId}-${String(suffix)}`;
     suffix += 1;
   }
   usedIds.add(uniqueId);
-
-  const evidenceTrimmed = finding.evidence.trim();
-  const message =
-    evidenceTrimmed.length > 0
-      ? `${finding.issue} (Evidence: ${evidenceTrimmed})`
-      : finding.issue;
-
+  const ev = finding.evidence.trim();
   return {
     id: uniqueId,
     severity: finding.severity,
@@ -140,7 +126,7 @@ function convertFindingToViolation(
     category: finding.category,
     targetStepId: finding.targetStepId,
     itemIds: [...finding.itemIds],
-    message,
+    message: ev.length > 0 ? `${finding.issue} (Evidence: ${ev})` : finding.issue,
     suggestedFix: finding.suggestedFix,
     source: "devils_advocate",
   };
@@ -148,10 +134,9 @@ function convertFindingToViolation(
 
 /**
  * Monotonically merges deterministic verifier violations with firewall-validated
- * Devil's Advocate findings. Deterministic violations are strictly immutable and
- * can never be removed or downgraded.
+ * Devil's Advocate findings.
  */
-export function mergeViolationsMonotonically(
+function mergeViolationsMonotonically(
   deterministicViolations: Violation[],
   survivingFindings: DevilsAdvocateFinding[]
 ): Violation[] {
@@ -159,110 +144,81 @@ export function mergeViolationsMonotonically(
     ...v,
     itemIds: [...v.itemIds],
   }));
-
   const usedIds = new Set<string>(merged.map((v) => v.id));
-  const seenSignatures = new Set<string>(
+  const seen = new Set<string>(
     merged.map((v) => buildCitationSignature(v.rule, v.targetStepId, v.itemIds))
   );
 
   for (const finding of survivingFindings) {
-    const candidateRule = `DA_${finding.category.toUpperCase()}`;
-    const signature = buildCitationSignature(
-      candidateRule,
+    const sig = buildCitationSignature(
+      `DA_${finding.category.toUpperCase()}`,
       finding.targetStepId,
       finding.itemIds
     );
-    if (seenSignatures.has(signature)) {
-      continue;
+    if (!seen.has(sig)) {
+      seen.add(sig);
+      merged.push(convertFindingToViolation(finding, usedIds));
     }
-    seenSignatures.add(signature);
-    merged.push(convertFindingToViolation(finding, usedIds));
   }
-
   return merged;
 }
 
-function buildDevilsAdvocatePrompt(params: {
-  sharedContext: string;
-  taskGraph: TaskGraph;
-  plan: Plan;
-  deterministicViolations: Violation[];
-}): string {
-  const compactPlan = serializePlanCompactForAudit(params.plan);
-  const compactSteps = serializeStepsForAudit(params.taskGraph);
-  const compactViolations = serializeVerifierViolationsForAudit(
-    params.deterministicViolations
-  );
-
+function buildDevilsAdvocatePrompt(params: RunDevilsAdvocateParams): string {
+  const shared = buildSharedContextBlock(params.input, params.archetype, params.today);
   return [
-    params.sharedContext,
+    shared,
     "",
     "TASK GRAPH STEPS (use these exact ids for targetStepId):",
-    JSON.stringify(compactSteps, null, 2),
+    JSON.stringify(serializeStepsForAudit(params.taskGraph), null, 2),
     "",
     "CURRENT PLAN (compact; cite only existing item ids):",
-    JSON.stringify(compactPlan, null, 2),
+    JSON.stringify(serializePlanCompactForAudit(params.plan), null, 2),
     "",
     "VERIFIER_VIOLATIONS (authoritative, read-only — do not dispute or repeat):",
-    JSON.stringify(compactViolations, null, 2),
+    JSON.stringify(serializeVerifierViolationsForAudit(params.deterministicViolations), null, 2),
     "",
     "Audit this plan for realism, missing safety/logistics items, lead-time risks, and single points of failure. Return at most 6 findings.",
   ].join("\n");
 }
 
-/**
- * Runs the Devil's Advocate adversarial audit, filters findings through the
- * deterministic citation firewall, and monotonically merges them with
- * authoritative deterministic verifier violations.
- */
-export async function runDevilsAdvocate(
-  params: RunDevilsAdvocateParams
-): Promise<DevilsAdvocateResult> {
-  const sharedContext = buildSharedContextBlock(
-    params.input,
-    params.archetype,
-    params.today
-  );
-  const prompt = buildDevilsAdvocatePrompt({
-    sharedContext,
-    taskGraph: params.taskGraph,
-    plan: params.plan,
-    deterministicViolations: params.deterministicViolations,
-  });
-
-  const llmResult = await params.client.generateStructured({
-    systemInstruction: DEVILS_ADVOCATE_SYSTEM_PROMPT,
-    prompt,
-    schema: DevilsAdvocateResponseSchema,
-    temperature: 0.2,
-  });
-
-  if (!llmResult.ok) {
-    return {
-      ok: false,
-      reason: llmResult.reason,
-      message: llmResult.message,
-      attempts: llmResult.attempts,
-    };
-  }
-
-  const firewall = applyDevilsAdvocateFirewall(
-    llmResult.data.findings,
-    params.taskGraph,
-    params.plan
-  );
+function finalizeAuditSuccess(
+  params: RunDevilsAdvocateParams,
+  data: { verdict: "approve" | "reject"; findings: DevilsAdvocateFinding[] },
+  attempts: number
+): DevilsAdvocateResult {
+  const firewall = applyDevilsAdvocateFirewall(data.findings, params.taskGraph, params.plan);
   const mergedViolations = mergeViolationsMonotonically(
     params.deterministicViolations,
     firewall.survivingFindings
   );
-
   return {
+    verdict: data.verdict,
     ok: true,
-    verdict: llmResult.data.verdict,
-    llmFindingCount: llmResult.data.findings.length,
+    llmFindingCount: data.findings.length,
     firewallDroppedCount: firewall.firewallDroppedCount,
     survivingFindings: firewall.survivingFindings,
     mergedViolations,
-    attempts: llmResult.attempts,
+    attempts,
   };
+}
+
+/**
+ * Runs the Devil's Advocate adversarial audit, filters findings through the
+ * deterministic citation firewall, and monotonically merges them with verifier violations.
+ */
+export async function runDevilsAdvocate(
+  params: RunDevilsAdvocateParams
+): Promise<DevilsAdvocateResult> {
+  const llmResult = await params.client.generateStructured({
+    systemInstruction: DEVILS_ADVOCATE_SYSTEM_PROMPT,
+    prompt: buildDevilsAdvocatePrompt(params),
+    schema: DevilsAdvocateResponseSchema,
+    temperature: 0.2,
+    abortSignal: params.abortSignal,
+  });
+  if (!llmResult.ok) {
+    const { reason, message, attempts } = llmResult;
+    return { ok: false, reason, message, attempts };
+  }
+  return finalizeAuditSuccess(params, llmResult.data, llmResult.attempts);
 }

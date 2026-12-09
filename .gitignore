@@ -13,6 +13,8 @@ next-env.d.ts
 
 # Testing & coverage
 /coverage/
+/playwright-report/
+/test-results/
 
 # Environment variables
 .env

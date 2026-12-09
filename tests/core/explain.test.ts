@@ -22,60 +22,42 @@ describe("explain (Item-Level Rule Provenance)", () => {
     const setupBlock = plan.schedule[0];
     expect(setupBlock).toBeDefined();
     if (setupBlock !== undefined) {
-      const schExplain = explainPlanItem(
-        setupBlock.id,
-        input,
-        plan,
-        violations,
-        TODAY
-      );
+      const schExplain = explainPlanItem(setupBlock.id, input, plan, violations, TODAY);
       expect(schExplain.itemType).toBe("schedule");
       expect(schExplain.violatedRules).toEqual([]);
-      expect(
-        schExplain.satisfiedRules.map((s) => s.rule)
-      ).toContain(VERIFIER_RULES.SCHEDULE_TIME_BOUNDS);
-      expect(
-        schExplain.satisfiedRules.map((s) => s.rule)
-      ).toContain(VERIFIER_RULES.SCHEDULE_OVERLAP);
-      expect(
-        schExplain.satisfiedRules.map((s) => s.rule)
-      ).toContain(VERIFIER_RULES.SCHEDULE_BUFFER_SHORT);
-      expect(
-        schExplain.satisfiedRules.map((s) => s.rule)
-      ).toContain(VERIFIER_RULES.SCHEDULE_MISSING_SETUP);
+      expect(schExplain.satisfiedRules.map((s) => s.rule)).toContain(
+        VERIFIER_RULES.SCHEDULE_TIME_BOUNDS
+      );
+      expect(schExplain.satisfiedRules.map((s) => s.rule)).toContain(
+        VERIFIER_RULES.SCHEDULE_OVERLAP
+      );
+      expect(schExplain.satisfiedRules.map((s) => s.rule)).toContain(
+        VERIFIER_RULES.SCHEDULE_BUFFER_SHORT
+      );
+      expect(schExplain.satisfiedRules.map((s) => s.rule)).toContain(
+        VERIFIER_RULES.SCHEDULE_MISSING_SETUP
+      );
     }
 
     const contingencyItem = plan.budget.find((b) => b.id === "bud-contingency");
     expect(contingencyItem).toBeDefined();
     if (contingencyItem !== undefined) {
-      const budExplain = explainPlanItem(
-        contingencyItem.id,
-        input,
-        plan,
-        violations,
-        TODAY
-      );
+      const budExplain = explainPlanItem(contingencyItem.id, input, plan, violations, TODAY);
       expect(budExplain.itemType).toBe("budget");
       expect(budExplain.violatedRules).toEqual([]);
       const overCapReason = budExplain.satisfiedRules.find(
         (s) => s.rule === VERIFIER_RULES.BUDGET_OVER_CAP
       );
       expect(overCapReason?.reason).toContain("1,50,000");
-      expect(
-        budExplain.satisfiedRules.map((s) => s.rule)
-      ).toContain(VERIFIER_RULES.BUDGET_CONTINGENCY_LOW);
+      expect(budExplain.satisfiedRules.map((s) => s.rule)).toContain(
+        VERIFIER_RULES.BUDGET_CONTINGENCY_LOW
+      );
     }
 
     const weatherTask = plan.checklist.find((c) => /canopy|rain/i.test(c.task));
     expect(weatherTask).toBeDefined();
     if (weatherTask !== undefined) {
-      const chkExplain = explainPlanItem(
-        weatherTask.id,
-        input,
-        plan,
-        violations,
-        TODAY
-      );
+      const chkExplain = explainPlanItem(weatherTask.id, input, plan, violations, TODAY);
       expect(chkExplain.itemType).toBe("checklist");
       expect(chkExplain.violatedRules).toEqual([]);
       const rules = chkExplain.satisfiedRules.map((s) => s.rule);
@@ -116,13 +98,9 @@ describe("explain (Item-Level Rule Provenance)", () => {
         },
         ...plan.schedule.slice(2),
       ],
-      budget: plan.budget.map((b) =>
-        b.id === "bud-contingency" ? { ...b, allocated: 1000 } : b
-      ),
+      budget: plan.budget.map((b) => (b.id === "bud-contingency" ? { ...b, allocated: 1000 } : b)),
       checklist: plan.checklist.map((c, idx) =>
-        idx === 0
-          ? { ...c, owner: "", leadTimeDays: 10, dueOffsetDays: -10 }
-          : c
+        idx === 0 ? { ...c, owner: "", leadTimeDays: 10, dueOffsetDays: -10 } : c
       ),
     };
 
@@ -140,58 +118,34 @@ describe("explain (Item-Level Rule Provenance)", () => {
     };
     const allViolations = [...verifierViolations, daFinding];
 
-    const schExplain = explainPlanItem(
-      "sch-2",
-      input,
-      flawedPlan,
-      allViolations,
-      TODAY
-    );
-    expect(schExplain.violatedRules.map((v) => v.rule)).toContain(
+    const schExplain = explainPlanItem("sch-2", input, flawedPlan, allViolations, TODAY);
+    expect(schExplain.violatedRules.map((v) => v.rule)).toContain(VERIFIER_RULES.SCHEDULE_OVERLAP);
+    expect(schExplain.violatedRules.map((v) => v.rule)).toContain("DA_ACCESSIBILITY_CHECK");
+    expect(schExplain.satisfiedRules.map((s) => s.rule)).not.toContain(
       VERIFIER_RULES.SCHEDULE_OVERLAP
     );
-    expect(schExplain.violatedRules.map((v) => v.rule)).toContain(
-      "DA_ACCESSIBILITY_CHECK"
-    );
-    expect(
-      schExplain.satisfiedRules.map((s) => s.rule)
-    ).not.toContain(VERIFIER_RULES.SCHEDULE_OVERLAP);
 
-    const budExplain = explainPlanItem(
-      "bud-contingency",
-      input,
-      flawedPlan,
-      allViolations,
-      TODAY
-    );
+    const budExplain = explainPlanItem("bud-contingency", input, flawedPlan, allViolations, TODAY);
     expect(budExplain.violatedRules.map((v) => v.rule)).toContain(
       VERIFIER_RULES.BUDGET_CONTINGENCY_LOW
     );
-    expect(
-      budExplain.satisfiedRules.map((s) => s.rule)
-    ).not.toContain(VERIFIER_RULES.BUDGET_CONTINGENCY_LOW);
+    expect(budExplain.satisfiedRules.map((s) => s.rule)).not.toContain(
+      VERIFIER_RULES.BUDGET_CONTINGENCY_LOW
+    );
 
     const firstTask = flawedPlan.checklist[0];
     expect(firstTask).toBeDefined();
     if (firstTask !== undefined) {
-      const chkExplain = explainPlanItem(
-        firstTask.id,
-        input,
-        flawedPlan,
-        allViolations,
-        TODAY
-      );
+      const chkExplain = explainPlanItem(firstTask.id, input, flawedPlan, allViolations, TODAY);
       const violatedIds = chkExplain.violatedRules.map((v) => v.rule);
       expect(violatedIds).toContain(VERIFIER_RULES.CHECKLIST_OWNER_MISSING);
-      expect(violatedIds).toContain(
+      expect(violatedIds).toContain(VERIFIER_RULES.CHECKLIST_LEAD_TIME_INFEASIBLE);
+      expect(chkExplain.satisfiedRules.map((s) => s.rule)).not.toContain(
+        VERIFIER_RULES.CHECKLIST_OWNER_MISSING
+      );
+      expect(chkExplain.satisfiedRules.map((s) => s.rule)).not.toContain(
         VERIFIER_RULES.CHECKLIST_LEAD_TIME_INFEASIBLE
       );
-      expect(
-        chkExplain.satisfiedRules.map((s) => s.rule)
-      ).not.toContain(VERIFIER_RULES.CHECKLIST_OWNER_MISSING);
-      expect(
-        chkExplain.satisfiedRules.map((s) => s.rule)
-      ).not.toContain(VERIFIER_RULES.CHECKLIST_LEAD_TIME_INFEASIBLE);
     }
   });
 
@@ -204,8 +158,8 @@ describe("explain (Item-Level Rule Provenance)", () => {
       venueType: "indoor",
     };
     const { plan } = generateFallbackPlan(input, TODAY);
-    expect(() =>
-      explainPlanItem("nonexistent-id", input, plan, [], TODAY)
-    ).toThrow(/nonexistent-id/);
+    expect(() => explainPlanItem("nonexistent-id", input, plan, [], TODAY)).toThrow(
+      /nonexistent-id/
+    );
   });
 });

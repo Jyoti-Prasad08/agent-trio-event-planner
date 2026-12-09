@@ -4,10 +4,23 @@ import path from "node:path";
 const CORE_DIR = path.resolve(process.cwd(), "src", "lib", "core");
 
 const FORBIDDEN_IMPORTS = [
-  { name: "react", pattern: /(?:from\s+["']|import\s*\(\s*["']|require\s*\(\s*["'])react(?:\/[^"']*)?["']/g },
-  { name: "next", pattern: /(?:from\s+["']|import\s*\(\s*["']|require\s*\(\s*["'])next(?:\/[^"']*)?["']/g },
-  { name: "node:*", pattern: /(?:from\s+["']|import\s*\(\s*["']|require\s*\(\s*["'])node:[^"']+["']/g },
-  { name: "@google/genai", pattern: /(?:from\s+["']|import\s*\(\s*["']|require\s*\(\s*["'])@google\/genai(?:\/[^"']*)?["']/g },
+  {
+    name: "react",
+    pattern: /(?:from\s+["']|import\s*\(\s*["']|require\s*\(\s*["'])react(?:\/[^"']*)?["']/g,
+  },
+  {
+    name: "next",
+    pattern: /(?:from\s+["']|import\s*\(\s*["']|require\s*\(\s*["'])next(?:\/[^"']*)?["']/g,
+  },
+  {
+    name: "node:*",
+    pattern: /(?:from\s+["']|import\s*\(\s*["']|require\s*\(\s*["'])node:[^"']+["']/g,
+  },
+  {
+    name: "@google/genai",
+    pattern:
+      /(?:from\s+["']|import\s*\(\s*["']|require\s*\(\s*["'])@google\/genai(?:\/[^"']*)?["']/g,
+  },
 ];
 
 const FORBIDDEN_REFERENCES = [

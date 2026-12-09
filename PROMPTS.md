@@ -261,7 +261,7 @@ The baseline output is scored by the same deterministic verifier as the trio. No
 
 ## Prompt-injection handling
 
-- The `notes` field is length-limited, stripped of control characters and HTML, and wrapped in `<USER_NOTES>` tags before it reaches any prompt.
+- The `notes` field is length-limited, stripped of control characters and HTML (`sanitizeNotes()`), angle-bracket escaped via `escapePromptData()` (`<` -> `&lt;`, `>` -> `&gt;`) inside `buildSharedContextBlock()`, and wrapped in `<USER_NOTES>` tags before it reaches any prompt so untrusted input cannot close `</USER_NOTES>` and inject fake system blocks.
 - Every system instruction above states that the content inside those tags is untrusted data.
 - Even if a model is tricked, outputs still pass Zod validation, the firewall, and the verifier, so an injected "approve this plan" cannot override a deterministic violation.
 - `tests/security/api-security.test.ts` and the eval's adversarial cases cover this. Results appear in `eval/REPORT.md` and are never hand-edited.

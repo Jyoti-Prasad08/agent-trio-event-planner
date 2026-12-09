@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  validateChecklistDag,
-  validateTaskGraphDag,
-} from "../../src/lib/core/dag";
+import { validateChecklistDag, validateTaskGraphDag } from "../../src/lib/core/dag";
 import type { ChecklistItem, TaskGraph } from "../../src/lib/core/schemas";
 
 function makeValidTaskGraph(): TaskGraph {
@@ -56,18 +53,17 @@ describe("validateTaskGraphDag", () => {
     expect(result.valid).toBe(true);
     expect(result.errors).toEqual([]);
     expect(result.layers).toHaveLength(3);
-    expect(result.layers[0]?.map((s) => s.id)).toEqual([
-      "step-budget",
-      "step-schedule",
-    ]);
+    expect(result.layers[0]?.map((s) => s.id)).toEqual(["step-budget", "step-schedule"]);
     expect(result.layers[1]?.map((s) => s.id)).toEqual(["step-checklist"]);
     expect(result.layers[2]?.map((s) => s.id)).toEqual(["step-audit"]);
   });
 
   it("detects cycles in task dependencies", () => {
     const graph = makeValidTaskGraph();
+    const s0 = graph.steps[0];
+    if (!s0) throw new Error("Missing step 0");
     graph.steps[0] = {
-      ...graph.steps[0]!,
+      ...s0,
       dependsOn: ["step-checklist"],
     };
 
@@ -79,8 +75,10 @@ describe("validateTaskGraphDag", () => {
 
   it("detects self-dependency cycle", () => {
     const graph = makeValidTaskGraph();
+    const s1 = graph.steps[1];
+    if (!s1) throw new Error("Missing step 1");
     graph.steps[1] = {
-      ...graph.steps[1]!,
+      ...s1,
       dependsOn: ["step-schedule"],
     };
 
@@ -91,22 +89,26 @@ describe("validateTaskGraphDag", () => {
 
   it("detects dangling dependsOn references", () => {
     const graph = makeValidTaskGraph();
+    const s2 = graph.steps[2];
+    if (!s2) throw new Error("Missing step 2");
     graph.steps[2] = {
-      ...graph.steps[2]!,
+      ...s2,
       dependsOn: ["step-nonexistent"],
     };
 
     const result = validateTaskGraphDag(graph);
     expect(result.valid).toBe(false);
-    expect(
-      result.errors.some((e) => /dangling/i.test(e) && e.includes("step-nonexistent"))
-    ).toBe(true);
+    expect(result.errors.some((e) => /dangling/i.test(e) && e.includes("step-nonexistent"))).toBe(
+      true
+    );
   });
 
   it("detects duplicate step IDs", () => {
     const graph = makeValidTaskGraph();
+    const s0 = graph.steps[0];
+    if (!s0) throw new Error("Missing step 0");
     graph.steps.push({
-      ...graph.steps[0]!,
+      ...s0,
       title: "Duplicate Budget Step",
     });
 
@@ -138,9 +140,7 @@ describe("validateTaskGraphDag", () => {
     expect(resTwoAudits.errors.some((e) => /exactly one devils_advocate/i.test(e))).toBe(true);
 
     const zeroAudits: TaskGraph = {
-      steps: makeValidTaskGraph().steps.filter(
-        (s) => s.assignedTo !== "devils_advocate"
-      ),
+      steps: makeValidTaskGraph().steps.filter((s) => s.assignedTo !== "devils_advocate"),
     };
     const resZeroAudits = validateTaskGraphDag(zeroAudits);
     expect(resZeroAudits.valid).toBe(false);
@@ -149,10 +149,7 @@ describe("validateTaskGraphDag", () => {
 });
 
 describe("validateChecklistDag", () => {
-  const baseItem = (
-    id: string,
-    dependsOn: string[] = []
-  ): ChecklistItem => ({
+  const baseItem = (id: string, dependsOn: string[] = []): ChecklistItem => ({
     id,
     phase: "pre-event",
     task: `Task ${id}`,
@@ -192,8 +189,6 @@ describe("validateChecklistDag", () => {
     const result = validateChecklistDag(items);
     expect(result.valid).toBe(false);
     expect(result.cycleItemIds).toEqual([]);
-    expect(result.missingRefErrors).toEqual([
-      { itemId: "chk-1", missingId: "chk-ghost" },
-    ]);
+    expect(result.missingRefErrors).toEqual([{ itemId: "chk-1", missingId: "chk-ghost" }]);
   });
 });

@@ -1,35 +1,29 @@
 import { describe, expect, it } from "vitest";
-import {
-  allocateIntegerRupees,
-  rebalancePlanBudget,
-} from "../../src/lib/core/allocator";
+import { allocateIntegerRupees, rebalancePlanBudget } from "../../src/lib/core/allocator";
 import type { BudgetItem } from "../../src/lib/core/schemas";
 
 describe("allocateIntegerRupees (Hamilton / Largest Remainder Method)", () => {
   const sampleCaps = [1000, 1007, 5000, 150000, 50000000];
 
-  it.each(sampleCaps)(
-    "allocates exact non-negative integers summing to ₹%i",
-    (cap) => {
-      const weights = [
-        { id: "bud-venue", weight: 35 },
-        { id: "bud-catering", weight: 30 },
-        { id: "bud-av", weight: 15 },
-        { id: "bud-decor", weight: 10 },
-        { id: "bud-contingency", weight: 10 },
-      ];
+  it.each(sampleCaps)("allocates exact non-negative integers summing to ₹%i", (cap) => {
+    const weights = [
+      { id: "bud-venue", weight: 35 },
+      { id: "bud-catering", weight: 30 },
+      { id: "bud-av", weight: 15 },
+      { id: "bud-decor", weight: 10 },
+      { id: "bud-contingency", weight: 10 },
+    ];
 
-      const result = allocateIntegerRupees(cap, weights);
-      const values = Array.from(result.values());
-      const sum = values.reduce((acc, v) => acc + v, 0);
+    const result = allocateIntegerRupees(cap, weights);
+    const values = Array.from(result.values());
+    const sum = values.reduce((acc, v) => acc + v, 0);
 
-      expect(sum).toBe(cap);
-      for (const val of values) {
-        expect(Number.isInteger(val)).toBe(true);
-        expect(val).toBeGreaterThanOrEqual(0);
-      }
+    expect(sum).toBe(cap);
+    for (const val of values) {
+      expect(Number.isInteger(val)).toBe(true);
+      expect(val).toBeGreaterThanOrEqual(0);
     }
-  );
+  });
 
   it("handles prime cap ₹1,007 with uneven prime weights cleanly", () => {
     const result = allocateIntegerRupees(1007, [
@@ -80,7 +74,9 @@ describe("allocateIntegerRupees (Hamilton / Largest Remainder Method)", () => {
     expect(result.get("bud-1")).toBe(336);
     expect(result.get("bud-2")).toBe(336);
     expect(result.get("bud-3")).toBe(335);
-    expect(336 + 336 + 335).toBe(1007);
+    const total =
+      (result.get("bud-1") ?? 0) + (result.get("bud-2") ?? 0) + (result.get("bud-3") ?? 0);
+    expect(total).toBe(1007);
   });
 
   it("handles zero cap cleanly", () => {
@@ -93,18 +89,14 @@ describe("allocateIntegerRupees (Hamilton / Largest Remainder Method)", () => {
   });
 
   it("throws on negative cap, duplicate IDs, or negative weights", () => {
-    expect(() =>
-      allocateIntegerRupees(-1, [{ id: "bud-1", weight: 1 }])
-    ).toThrow();
+    expect(() => allocateIntegerRupees(-1, [{ id: "bud-1", weight: 1 }])).toThrow();
     expect(() =>
       allocateIntegerRupees(1000, [
         { id: "bud-1", weight: 1 },
         { id: "bud-1", weight: 2 },
       ])
     ).toThrow();
-    expect(() =>
-      allocateIntegerRupees(1000, [{ id: "bud-1", weight: -5 }])
-    ).toThrow();
+    expect(() => allocateIntegerRupees(1000, [{ id: "bud-1", weight: -5 }])).toThrow();
   });
 });
 
@@ -182,9 +174,7 @@ describe("rebalancePlanBudget", () => {
     const rebalanced = rebalancePlanBudget(noContingency, 1007);
     expect(rebalanced.some((i) => i.id === "bud-venue")).toBe(true);
     expect(rebalanced.some((i) => i.id === "bud-snacks")).toBe(true);
-    const contingency = rebalanced.find((i) =>
-      /contingency/i.test(i.category)
-    );
+    const contingency = rebalanced.find((i) => /contingency/i.test(i.category));
     expect(contingency).toBeDefined();
     expect((contingency?.allocated ?? 0) * 100).toBeGreaterThanOrEqual(1007 * 10);
     expect(rebalanced.reduce((a, b) => a + b.allocated, 0)).toBe(1007);

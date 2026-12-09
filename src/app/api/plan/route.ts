@@ -1,191 +1,216 @@
-import { NextResponse } from "next/server";
 import { type PlanStreamEvent, runAgentTrio } from "../../../lib/agents/orchestrator";
-import {
-  EventInputSchema,
-  PlanResultSchema,
-  validateEventDateNotPast,
-} from "../../../lib/core/schemas";
-import { createGeminiClient } from "../../../lib/llm/gemini";
+import { type PlanResult, PlanResultSchema } from "../../../lib/core/schemas";
 import { detectPromptInjection } from "../../../lib/security/injection";
-import { checkRateLimit, extractClientIp } from "../../../lib/security/rateLimit";
+import { validateSameOrigin } from "../../../lib/security/origin";
 import { redactSecrets } from "../../../lib/security/redact";
+import { type ServerContainer, getServerContainer } from "../../../lib/server/container";
+import { type CachedPlanEntry, buildPlanCacheKey } from "../../../lib/server/planCache";
+import { type ParsePayloadResult, jsonError, parseAndValidatePlanRequest } from "./requestParser";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const MAX_PAYLOAD_BYTES = 16 * 1024; // 16 KB
-
-function getServerTodayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+function isCacheableResult(
+  parsed: Extract<ParsePayloadResult, { ok: true }>,
+  result: PlanResult
+): boolean {
+  if (parsed.simulateOutage || result.mode === "fallback_track_a") {
+    return false;
+  }
+  return !result.roundTraces.some((trace) => trace.deadlineExceeded === true);
 }
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+function buildCacheHitResult(result: PlanResult): PlanResult {
+  const roundTraces = result.roundTraces.map((trace, idx, list) =>
+    idx === list.length - 1 ? { ...trace, cacheHit: true } : trace
+  );
+  return { ...result, roundTraces, cacheHit: true };
 }
 
-function jsonError(
-  status: number,
-  body: Record<string, unknown>,
-  headers?: Record<string, string>
-): NextResponse {
-  return NextResponse.json(body, {
-    status,
-    headers: {
-      "Cache-Control": "no-store",
-      ...headers,
+function createCachedNdjsonStream(cached: CachedPlanEntry): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder();
+  return new ReadableStream<Uint8Array>({
+    start(controller): void {
+      const enqueue = (event: PlanStreamEvent): void => {
+        controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+      };
+      for (const ev of cached.events) {
+        if (ev.type === "round") {
+          enqueue({ ...ev, trace: { ...ev.trace, cacheHit: true } });
+        } else {
+          enqueue(ev);
+        }
+      }
+      enqueue({
+        type: "final",
+        result: buildCacheHitResult(cached.result),
+        cacheHit: true,
+        timestamp: new Date().toISOString(),
+      });
+      controller.close();
     },
   });
 }
 
-/**
- * POST /api/plan
- * Validates event inputs, enforces rate limits and payload bounds,
- * runs the Agent Trio orchestrator, and streams NDJSON events.
- */
-export async function POST(request: Request): Promise<Response> {
-  const clientIp = extractClientIp(request);
-  const rateLimit = checkRateLimit(clientIp);
-  if (!rateLimit.allowed) {
-    return jsonError(
-      429,
-      {
-        error: "Too many planning requests. Please retry later.",
-        retryAfterSeconds: rateLimit.retryAfterSeconds,
-      },
-      {
-        "Retry-After": String(rateLimit.retryAfterSeconds),
-        "X-RateLimit-Limit": String(rateLimit.limit),
-        "X-RateLimit-Remaining": String(rateLimit.remaining),
-      }
-    );
-  }
-
-  const contentTypeHeader = request.headers.get("content-type");
-  if (
-    contentTypeHeader === null ||
-    !contentTypeHeader.toLowerCase().includes("application/json")
-  ) {
-    return jsonError(415, {
-      error: "Unsupported Media Type. Content-Type must be application/json.",
-    });
-  }
-
-  const contentLengthHeader = request.headers.get("content-length");
-  if (contentLengthHeader !== null) {
-    const declaredLength = Number(contentLengthHeader);
-    if (Number.isFinite(declaredLength) && declaredLength > MAX_PAYLOAD_BYTES) {
-      return jsonError(413, {
-        error: `Request payload exceeds the ${MAX_PAYLOAD_BYTES} byte limit.`,
-      });
+function recordAndForwardEvent(
+  recordedEvents: PlanStreamEvent[],
+  writeEvent: (event: PlanStreamEvent) => void
+): (event: PlanStreamEvent) => void {
+  return (event: PlanStreamEvent): void => {
+    if (event.type !== "final" && event.type !== "error") {
+      recordedEvents.push(event);
     }
-  }
+    writeEvent(event);
+  };
+}
 
-  let rawBody: string;
+function finalizeStreamedPlan(args: {
+  parsed: Extract<ParsePayloadResult, { ok: true }>;
+  container: ServerContainer;
+  cacheKey: string;
+  result: PlanResult;
+  recordedEvents: PlanStreamEvent[];
+  writeEvent: (event: PlanStreamEvent) => void;
+}): void {
+  const { parsed, container, cacheKey, result, recordedEvents, writeEvent } = args;
+  const validatedResult = PlanResultSchema.parse(result);
+  if (isCacheableResult(parsed, validatedResult)) {
+    container.planCache.set(cacheKey, { result: validatedResult, events: recordedEvents });
+  }
+  writeEvent({ type: "final", result: validatedResult, timestamp: new Date().toISOString() });
+}
+
+async function streamPlanExecution(args: {
+  parsed: Extract<ParsePayloadResult, { ok: true }>;
+  container: ServerContainer;
+  cacheKey: string;
+  writeEvent: (event: PlanStreamEvent) => void;
+}): Promise<void> {
+  const { parsed, container, cacheKey, writeEvent } = args;
+  const recordedEvents: PlanStreamEvent[] = [];
   try {
-    rawBody = await request.text();
+    const result = await runAgentTrio({
+      input: parsed.input,
+      today: parsed.today,
+      team: container.geminiTeam,
+      fallbackTeam: container.rulesTeam,
+      simulateOutage: parsed.simulateOutage,
+      onEvent: recordAndForwardEvent(recordedEvents, writeEvent),
+    });
+    finalizeStreamedPlan({ parsed, container, cacheKey, result, recordedEvents, writeEvent });
   } catch (err) {
-    return jsonError(400, {
-      error: redactSecrets(err) || "Failed to read request body.",
+    const error = redactSecrets(err) || "Unexpected error while generating event plan.";
+    writeEvent({
+      type: "error",
+      error,
+      code: "PLAN_EXECUTION_ERROR",
+      timestamp: new Date().toISOString(),
     });
   }
+}
 
-  if (Buffer.byteLength(rawBody, "utf8") > MAX_PAYLOAD_BYTES) {
-    return jsonError(413, {
-      error: `Request payload exceeds the ${MAX_PAYLOAD_BYTES} byte limit.`,
-    });
-  }
-
-  let parsedJson: unknown;
-  try {
-    parsedJson = JSON.parse(rawBody);
-  } catch {
-    return jsonError(400, {
-      error: "Malformed JSON request body.",
-    });
-  }
-
-  if (!isPlainRecord(parsedJson)) {
-    return jsonError(400, {
-      error: "Request body must be a JSON object.",
-    });
-  }
-
-  const inputValidation = EventInputSchema.safeParse(parsedJson);
-  if (!inputValidation.success) {
-    return jsonError(400, {
-      error: "Invalid event input.",
-      fieldErrors: inputValidation.error.flatten().fieldErrors,
-    });
-  }
-
-  const today = getServerTodayIso();
-  const validatedInput = inputValidation.data;
-  if (!validateEventDateNotPast(validatedInput.eventDate, today)) {
-    return jsonError(400, {
-      error: "Invalid event input.",
-      fieldErrors: {
-        eventDate: [
-          `Event date (${validatedInput.eventDate}) cannot be earlier than today (${today}).`,
-        ],
-      },
-    });
-  }
-
-  const simulateOutage = parsedJson.simulateOutage === true;
-  const injectionCheck = detectPromptInjection(validatedInput.notes ?? "");
-
+function createPlanNdjsonStream(
+  parsed: Extract<ParsePayloadResult, { ok: true }>,
+  container: ServerContainer,
+  cacheKey: string
+): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
-  const stream = new ReadableStream<Uint8Array>({
+  return new ReadableStream<Uint8Array>({
     async start(controller): Promise<void> {
       const writeEvent = (event: PlanStreamEvent): void => {
         controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
       };
-
       try {
-        const client = createGeminiClient();
-        const result = await runAgentTrio({
-          input: validatedInput,
-          today,
-          client,
-          simulateOutage,
-          onEvent: writeEvent,
-        });
-
-        const validatedResult = PlanResultSchema.parse(result);
-        writeEvent({
-          type: "final",
-          result: validatedResult,
-          timestamp: new Date().toISOString(),
-        });
-      } catch (err) {
-        const safeMessage =
-          redactSecrets(err) || "Unexpected error while generating event plan.";
-        writeEvent({
-          type: "error",
-          error: safeMessage,
-          code: "PLAN_EXECUTION_ERROR",
-          timestamp: new Date().toISOString(),
-        });
+        await streamPlanExecution({ parsed, container, cacheKey, writeEvent });
       } finally {
         controller.close();
       }
     },
   });
+}
 
-  const headers: Record<string, string> = {
+function buildRateLimitResponse(rateLimit: {
+  limit: number;
+  remaining: number;
+  retryAfterSeconds: number;
+}): Response {
+  return jsonError(
+    429,
+    {
+      error: "Too many planning requests. Please retry later.",
+      retryAfterSeconds: rateLimit.retryAfterSeconds,
+    },
+    {
+      "Retry-After": String(rateLimit.retryAfterSeconds),
+      "X-RateLimit-Limit": String(rateLimit.limit),
+      "X-RateLimit-Remaining": String(rateLimit.remaining),
+    }
+  );
+}
+
+function buildStreamHeaders(params: {
+  rateLimit: { limit: number; remaining: number };
+  injectionDetected: boolean;
+  cacheStatus: "HIT" | "MISS" | "BYPASS";
+}): Record<string, string> {
+  return {
     "Content-Type": "application/x-ndjson; charset=utf-8",
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
-    "X-RateLimit-Limit": String(rateLimit.limit),
-    "X-RateLimit-Remaining": String(rateLimit.remaining),
+    "X-RateLimit-Limit": String(params.rateLimit.limit),
+    "X-RateLimit-Remaining": String(params.rateLimit.remaining),
+    "X-Plan-Cache": params.cacheStatus,
+    ...(params.injectionDetected ? { "X-Prompt-Injection-Detected": "true" } : {}),
   };
+}
 
-  if (injectionCheck.detected) {
-    headers["X-Prompt-Injection-Detected"] = "true";
+function respondWithPlanStream(args: {
+  parsed: Extract<ParsePayloadResult, { ok: true }>;
+  container: ServerContainer;
+  rateLimit: { limit: number; remaining: number };
+}): Response {
+  const { parsed, container, rateLimit } = args;
+  const injectionCheck = detectPromptInjection(parsed.input.notes ?? "");
+  const cacheKey = buildPlanCacheKey(parsed.input, parsed.today);
+  const cached = !parsed.simulateOutage ? container.planCache.get(cacheKey) : undefined;
+  if (cached !== undefined) {
+    return new Response(createCachedNdjsonStream(cached), {
+      status: 200,
+      headers: buildStreamHeaders({
+        rateLimit,
+        injectionDetected: injectionCheck.detected,
+        cacheStatus: "HIT",
+      }),
+    });
   }
-
-  return new Response(stream, {
+  return new Response(createPlanNdjsonStream(parsed, container, cacheKey), {
     status: 200,
-    headers,
+    headers: buildStreamHeaders({
+      rateLimit,
+      injectionDetected: injectionCheck.detected,
+      cacheStatus: parsed.simulateOutage ? "BYPASS" : "MISS",
+    }),
   });
+}
+
+/**
+ * POST /api/plan
+ * Validates same-origin, rate limits, and payload bounds, serves cached NDJSON replays
+ * on matching canonical inputs, or runs the Agent Trio orchestrator under a hard deadline.
+ */
+export async function POST(request: Request): Promise<Response> {
+  const originCheck = validateSameOrigin(request);
+  if (!originCheck.ok) {
+    return jsonError(403, { error: "Cross-origin requests are not allowed." });
+  }
+  const container = getServerContainer();
+  const rateLimit = container.rateLimiter.check(container.extractClientIp(request));
+  if (!rateLimit.allowed) {
+    return buildRateLimitResponse(rateLimit);
+  }
+  const parsed = await parseAndValidatePlanRequest(request);
+  if (!parsed.ok) {
+    return parsed.response;
+  }
+  return respondWithPlanStream({ parsed, container, rateLimit });
 }

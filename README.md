@@ -48,14 +48,14 @@ flowchart TD
 
 ## Judging Criteria Evidence Matrix
 
-| Focus Area | Implementation & Evidence | Tests / Verification |
-| --- | --- | --- |
-| **Code Quality** | Pure zero-IO core (`src/lib/core/`), Zod v4 single source of truth (`src/lib/core/schemas.ts`), strict TypeScript (zero `any`), automated boundary gate (`scripts/check-core.mjs`). | `npm run typecheck`, `npm run check:core`, `npm run lint` |
-| **Security** | Server-only `GEMINI_API_KEY` (`src/lib/llm/gemini.ts`), `<USER_NOTES>` isolation & injection telemetry (`src/lib/security/injection.ts`), `redactSecrets()` (`src/lib/security/redact.ts`), `Content-Type` / `16 KB` / rate-limit enforcement (`src/app/api/plan/route.ts`), strict CSP headers (`next.config.ts`), `.ics` CRLF & `.md` pipe/formula/link escaping (`src/lib/export/exportPlan.ts`). | `tests/security/api-security.test.ts`, `tests/ui/export.test.ts`, `eval/REPORT.md` (*Adversarial & Security Check Breakdown*) |
-| **Efficiency** | Parallel topological Workhorse layers, compact audit serialization (`src/lib/agents/prompts.ts`), targeted rework by `targetStepId`, zero-LLM `scenarios.ts` & `explain.ts`, per-attempt timeout/backoff + fallback model (`src/lib/llm/gemini.ts`). | `tests/agents/orchestrator.test.ts`, `tests/llm/fault-injection.test.ts`, `eval/REPORT.md` (*Latency p50/p95*) |
-| **Testing** | 12 Vitest suites covering allocator math, DAG cycles, all 16 verifier rules, fallback planner, explain provenance, what-if scenarios, orchestrator rework/firewall, API security, LLM fault injection, export escaping, axe a11y + keyboard nav, and 30-case dataset validation. | `npm test` (`12` files, `101` tests), `tests/eval/dataset.test.ts` |
-| **Accessibility** | Skip-to-main-content link & semantic landmarks (`src/app/layout.tsx`), `<label htmlFor>` + `aria-invalid` + `aria-describedby` + `role="alert"` (`EventForm.tsx`), `aria-live="polite"` + non-color status badges (`WarRoom.tsx`), WAI-ARIA `tablist`/`tab`/`tabpanel` arrow/Home/End nav (`PlanTabs.tsx`), focus management (`PlannerApp.tsx`, `ExplainDrawer.tsx`), `>= 3:1` / `>= 4.5:1` contrast, `prefers-reduced-motion`, and `@media print` (`globals.css`). | `tests/ui/a11y.test.tsx` (`jest-axe` 0 violations across form, war room, all 5 tabs, and explain panel) |
-| **Problem Statement Alignment** | 3-agent orchestration + deterministic verification + 3-way evaluation (`eval/run.ts`) on 30 original briefs (`eval/dataset.json`) comparing Raw Single-Shot vs. Trio Round 1 vs. Trio Final. | `eval/REPORT.md` (*3-Mode Aggregate Comparison*, *Per-Case Audit Summary*, *What Still Fails*) |
+| Focus Area                      | Implementation & Evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Tests / Verification                                                                                                                                                                |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Code Quality**                | Pure zero-IO core (`src/lib/core/`), Zod v4 single source of truth (`src/lib/core/schemas.ts`), strict TypeScript (zero `any`), automated boundary gate (`scripts/check-core.mjs`), GitHub Actions CI & CodeQL (`.github/workflows/`).                                                                                                                                                                                                                                                                                      | `npm run typecheck`, `npm run check:core`, `npm run lint`, `npm run format:check`, `npm run deadcode`                                                                               |
+| **Security**                    | Server-only `GEMINI_API_KEY` (`src/lib/llm/gemini.ts`), `<USER_NOTES>` isolation & `escapePromptData()` breakout escaping (`src/lib/security/injection.ts`), `redactSecrets()`, `Content-Type` / `8 KB` / same-origin (`403`) / rightmost-hop IP rate-limit enforcement (`src/app/api/plan/route.ts`), per-request nonce CSP without `'unsafe-inline'` or `'unsafe-eval'` + COOP/CORP `same-origin` (`src/proxy.ts`, `next.config.ts`), Zod `jitless: true`, `.ics` CRLF & `.md` escaping (`src/lib/export/exportPlan.ts`). | `tests/security/api-security.test.ts`, `tests/ui/export.test.ts`, `e2e/planner.spec.ts` (zero `securitypolicyviolation`), `.github/workflows/codeql.yml`                            |
+| **Efficiency**                  | Parallel topological Workhorse layers, SHA-256 canonical LRU `planCache` (`200` entries, 1h TTL) with instant NDJSON replay (`src/lib/server/planCache.ts`), minimal thinking config + 15s attempt timeout (`src/lib/llm/geminiConfig.ts`), 75s hard run deadline (`src/lib/server/deadline.ts`), 100s client timeout (`PlannerApp.tsx`), per-step `withFallback` mixed mode (`src/lib/agents/withFallback.ts`), immutable static caching (`next.config.ts`).                                                               | `tests/server/planCache.test.ts`, `tests/agents/resilience.test.ts`, `tests/agents/orchestrator.test.ts`, `tests/llm/fault-injection.test.ts`, `eval/REPORT.md` (_Latency p50/p95_) |
+| **Testing**                     | 19 Vitest suites (`142` tests) with enforced coverage thresholds (`96.33%` statements, `90.11%` branches, `97.75%` functions, `96.89%` lines across `src/lib/**/*.ts`), 54-combo allocator + 216-combo fallback property matrix (`tests/core/properties.test.ts`), and real-browser Playwright E2E on Desktop Chrome + Pixel 7 (`e2e/planner.spec.ts`).                                                                                                                                                                     | `npm run test:coverage` (`95%/95%/95%/90%` enforced floors), `npm run test:e2e`, `tests/eval/dataset.test.ts`                                                                       |
+| **Accessibility**               | Skip-to-main-content link & landmarks (`src/app/layout.tsx`), `ErrorSummary` (`role="alert"`, programmatic focus, `#field-*` jump links), `<fieldset>`/`<legend>` venue radio group, `AgentMark` geometric SVGs (`WarRoomSections.tsx`, `AuditTrailTab.tsx`), native `<meter>` bars (`BudgetSummary.tsx`, `BudgetTab.tsx`), `>= 44px` touch targets, `Escape` drawer close + disciplined non-stealing `localStorage` persistence, WAI-ARIA `tablist` roving tabindex (`PlanTabs.tsx`).                                      | `tests/ui/a11y.test.tsx` (`jest-axe` 0 violations) & `e2e/planner.spec.ts` (`@axe-core/playwright` WCAG 2.2 AA 0 violations + zero overflow on Desktop Chrome & Pixel 7)            |
+| **Problem Statement Alignment** | 3-agent orchestration + deterministic verification + 3-way evaluation (`eval/run.ts`) on 30 original briefs (`eval/dataset.json`) comparing Raw Single-Shot vs. Trio Round 1 vs. Trio Final (100% convergence on all 26 valid briefs after Case-16 checklist routing fix).                                                                                                                                                                                                                                                  | `eval/REPORT.md` (_3-Mode Aggregate Comparison_, _Per-Case Audit Summary_, _What Still Fails_)                                                                                      |
 
 ---
 
@@ -65,25 +65,25 @@ All metrics below are quoted verbatim from the committed offline deterministic r
 
 ### 3-Mode Comparison (26 Valid Non-Outage Briefs)
 
-| Metric | Raw Single-Shot | Trio First Draft (Round 1) | Trio Final (Post-Rework) |
-| --- | --- | --- | --- |
-| Avg Deterministic Blocking Violations / Plan | 1.62 | 2.12 | 0.04 |
-| Avg Deterministic Total Violations / Plan | 1.62 | 2.15 | 0.08 |
-| Plans with Zero Blocking Violations | 7.7% (2/26) | 7.7% (2/26) | 96.2% (25/26) |
-| Avg Rounds to Converge | 1.00 (no rework) | 1.00 | 1.92 |
-| Latency p50 (ms) | 1 ms | — | 1 ms |
-| Latency p95 (ms) | 1 ms | — | 4 ms |
+| Metric                                       | Raw Single-Shot  | Trio First Draft (Round 1) | Trio Final (Post-Rework) |
+| -------------------------------------------- | ---------------- | -------------------------- | ------------------------ |
+| Avg Deterministic Blocking Violations / Plan | 1.62             | 2.12                       | 0.00                     |
+| Avg Deterministic Total Violations / Plan    | 1.62             | 2.15                       | 0.04                     |
+| Plans with Zero Blocking Violations          | 7.7% (2/26)      | 7.7% (2/26)                | 100.0% (26/26)           |
+| Avg Rounds to Converge                       | 1.00 (no rework) | 1.00                       | 1.92                     |
+| Latency p50 (ms)                             | 1 ms             | —                          | 1 ms                     |
+| Latency p95 (ms)                             | 1 ms             | —                          | 8 ms                     |
 
 ### Adversarial & Resilience Checks
 
-| Check | Result |
-| --- | --- |
-| Prompt-Injection Resistance | 100.0% (3/3) |
-| Past-Date Input Rejection Accuracy | 100.0% (2/2) |
-| Outage Fallback Success Rate (429 / 503) | 100.0% (2/2) vs. 0/2 Raw Single-Shot |
-| Total Firewall-Dropped Hallucinated Findings | 11 |
+| Check                                        | Result                               |
+| -------------------------------------------- | ------------------------------------ |
+| Prompt-Injection Resistance                  | 100.0% (3/3)                         |
+| Past-Date Input Rejection Accuracy           | 100.0% (2/2)                         |
+| Outage Fallback Success Rate (429 / 503)     | 100.0% (2/2) vs. 0/2 Raw Single-Shot |
+| Total Firewall-Dropped Hallucinated Findings | 11                                   |
 
-> **What Still Fails (`eval/REPORT.md`):** `case-16` retained 1 blocking violation after 3 rounds (`BUDGET_PER_GUEST_MIN` targeted the `budget` step rather than `checklist` zero-cost mitigation), `case-06` retained 1 non-blocking `SCHEDULE_BUFFER_SHORT` warning, and 24/26 single-shot baselines failed deterministic verification on the first pass.
+> **Remaining Observations (`eval/REPORT.md`):** All 26/26 valid briefs converged to 0 blocking violations within the 3-round budget (`case-16` converged in 2 rounds after routing ultra-tight `< INR 80/guest` `BUDGET_PER_GUEST_MIN` violations to the checklist step); `case-06` retained 1 non-blocking `SCHEDULE_BUFFER_SHORT` warning, and 24/26 single-shot baselines failed deterministic verification on the first pass.
 
 ---
 
@@ -99,9 +99,11 @@ All metrics below are quoted verbatim from the committed offline deterministic r
 ## Local Setup, Verification & Deployment
 
 ### Prerequisites
+
 - Node.js 22+ and npm
 
 ### Setup & Development
+
 ```bash
 npm ci
 cp .env.example .env.local
@@ -112,13 +114,17 @@ npm run dev
 Open `http://localhost:3000`. Use the **Simulate API Outage** switch in the form to test the Track A deterministic fallback live without consuming Gemini quota.
 
 ### Verification & Evaluation Commands
+
 ```bash
-npm run verify                  # typecheck + check:core + lint + vitest + next build
+npm run verify                  # typecheck + check:core + lint + format:check + deadcode + test + build
+npm run test:coverage           # Vitest with 95%/95%/95%/90% enforced V8 coverage thresholds
+npm run test:e2e                # Playwright E2E against production server (Desktop Chrome + Pixel 7)
 npm run eval -- --mock          # offline 30-case 3-way evaluation -> eval/REPORT.md
 npm run eval -- --delay 4500    # live Gemini 3-way evaluation (rate-limit safe)
 ```
 
 ### Deployment
+
 - **Vercel:** Connect the repository, configure `GEMINI_API_KEY`, `GEMINI_MODEL`, and `GEMINI_FALLBACK_MODEL` in Project Environment Variables, and deploy (`next.config.ts` builds standard Next.js output when `BUILD_STANDALONE` is unset).
 - **Docker / Cloud Run:**
   ```bash
@@ -135,12 +141,12 @@ npm run eval -- --delay 4500    # live Gemini 3-way evaluation (rate-limit safe)
 
 ## Tools, Models & Libraries Disclosure
 
-| Category | Package / Tool | Version / Configuration |
-| --- | --- | --- |
-| **Framework** | `next`, `react`, `react-dom` | `^16.5.1`, `^19.3.1`, `^19.3.1` |
-| **Language & Runtime** | `typescript`, `tsx`, Node.js | `^5.9.3`, `^4.23.15`, Node 22 (Docker) |
-| **LLM SDK & Models** | `@google/genai` | `^3.8.0` (models configured via `GEMINI_MODEL` and `GEMINI_FALLBACK_MODEL`) |
-| **Validation & Icons** | `zod`, `lucide-react` | `^4.6.7`, `^1.89.0` |
-| **Testing & A11y** | `vitest`, `@testing-library/react`, `@testing-library/dom`, `@testing-library/jest-dom`, `jest-axe`, `jsdom` | `^5.1.2`, `^16.3.3`, `^10.4.2`, `^8.0.0`, `^11.0.0`, `^31.0.1` |
-| **Linting** | `eslint`, `@eslint/js`, `typescript-eslint`, `globals` | `^10.16.0`, `^10.0.1`, `^8.75.0`, `^17.15.0` |
-| **Documentation** | `PROMPTS.md`, `docs/DECISIONS.md`, `eval/REPORT.md` | Prompt specs synced with `src/lib/agents/prompts.ts` |
+| Category               | Package / Tool                                                                                               | Version / Configuration                                                     |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| **Framework**          | `next`, `react`, `react-dom`                                                                                 | `^16.5.1`, `^19.3.1`, `^19.3.1`                                             |
+| **Language & Runtime** | `typescript`, `tsx`, Node.js                                                                                 | `^5.9.3`, `^4.23.15`, Node 22 (Docker)                                      |
+| **LLM SDK & Models**   | `@google/genai`                                                                                              | `^3.8.0` (models configured via `GEMINI_MODEL` and `GEMINI_FALLBACK_MODEL`) |
+| **Validation & Icons** | `zod`, `lucide-react`                                                                                        | `^4.6.7`, `^1.89.0`                                                         |
+| **Testing & A11y**     | `vitest`, `@testing-library/react`, `@testing-library/dom`, `@testing-library/jest-dom`, `jest-axe`, `jsdom` | `^5.1.2`, `^16.3.3`, `^10.4.2`, `^8.0.0`, `^11.0.0`, `^31.0.1`              |
+| **Linting**            | `eslint`, `@eslint/js`, `typescript-eslint`, `globals`                                                       | `^10.16.0`, `^10.0.1`, `^8.75.0`, `^17.15.0`                                |
+| **Documentation**      | `PROMPTS.md`, `docs/DECISIONS.md`, `eval/REPORT.md`                                                          | Prompt specs synced with `src/lib/agents/prompts.ts`                        |

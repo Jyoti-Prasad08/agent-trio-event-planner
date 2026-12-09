@@ -26,9 +26,7 @@ describe("scenarios (Zero-LLM What-If Stress Tester)", () => {
     expect(budgetCut?.scenarioBlockingCount).toBeGreaterThan(0);
     expect(budgetCut?.status).toBe("breaks");
     expect(
-      budgetCut?.newlyBrokenViolations.some(
-        (v) => v.rule === VERIFIER_RULES.BUDGET_OVER_CAP
-      )
+      budgetCut?.newlyBrokenViolations.some((v) => v.rule === VERIFIER_RULES.BUDGET_OVER_CAP)
     ).toBe(true);
   });
 
@@ -43,9 +41,7 @@ describe("scenarios (Zero-LLM What-If Stress Tester)", () => {
     const { taskGraph, plan } = generateFallbackPlan(input, TODAY);
     const reports = runWhatIfScenarios(input, plan, taskGraph, TODAY);
 
-    const guestSurge = reports.find(
-      (r) => r.label === "Guest Surge (+20% guests)"
-    );
+    const guestSurge = reports.find((r) => r.label === "Guest Surge (+20% guests)");
     expect(guestSurge).toBeDefined();
     expect(guestSurge?.mutatedInput.guestCount).toBe(108);
     expect(guestSurge?.status).toBe("breaks");
@@ -66,12 +62,7 @@ describe("scenarios (Zero-LLM What-If Stress Tester)", () => {
       venueType: "indoor",
     };
     const farPlan = generateFallbackPlan(farInput, TODAY);
-    const farReports = runWhatIfScenarios(
-      farInput,
-      farPlan.plan,
-      farPlan.taskGraph,
-      TODAY
-    );
+    const farReports = runWhatIfScenarios(farInput, farPlan.plan, farPlan.taskGraph, TODAY);
     expect(farReports).toHaveLength(4);
 
     const guestSurgeFar = farReports.find((r) => r.id === "guest-surge");
@@ -103,9 +94,7 @@ describe("scenarios (Zero-LLM What-If Stress Tester)", () => {
       TODAY
     );
     expect(urgentReports).toHaveLength(3);
-    expect(
-      urgentReports.some((r) => r.id === "compressed-timeline")
-    ).toBe(false);
+    expect(urgentReports.some((r) => r.id === "compressed-timeline")).toBe(false);
   });
 
   it("caps guest surge at 50,000 and floors budget cut at 1,000", () => {

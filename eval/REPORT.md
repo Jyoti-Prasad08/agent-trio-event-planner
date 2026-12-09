@@ -2,7 +2,7 @@
 
 ## Run Metadata
 
-- **Generated At:** 2026-12-09T08:04:15.012Z
+- **Generated At:** 2026-12-09T10:18:33.559Z
 - **Execution Mode:** MOCK (Offline Deterministic)
 - **Inter-Call Delay:** 0 ms
 - **GEMINI_MODEL:** `(unset)`
@@ -14,12 +14,12 @@
 
 | Metric | Raw Single-Shot | Trio First Draft (Round 1) | Trio Final (Post-Rework) |
 | --- | --- | --- | --- |
-| Avg Deterministic Blocking Violations / Plan | 1.62 | 2.12 | 0.04 |
-| Avg Deterministic Total Violations / Plan | 1.62 | 2.15 | 0.08 |
-| Plans with Zero Blocking Violations | 7.7% (2/26) | 7.7% (2/26) | 96.2% (25/26) |
+| Avg Deterministic Blocking Violations / Plan | 1.62 | 2.12 | 0.00 |
+| Avg Deterministic Total Violations / Plan | 1.62 | 2.15 | 0.04 |
+| Plans with Zero Blocking Violations | 7.7% (2/26) | 7.7% (2/26) | 100.0% (26/26) |
 | Avg Rounds to Converge | 1.00 (no rework) | 1.00 | 1.92 |
 | Latency p50 (ms) | 1 ms | — | 1 ms |
-| Latency p95 (ms) | 1 ms | — | 4 ms |
+| Latency p95 (ms) | 1 ms | — | 8 ms |
 
 ## Adversarial & Security Check Breakdown
 
@@ -49,7 +49,7 @@
 | case-13 | micro_budget | birthday | 1 | 1 | 0 | 0 | 2 | 0 | trio |
 | case-14 | micro_budget | community | 1 | 1 | 0 | 0 | 2 | 0 | trio |
 | case-15 | extreme_ratio | community | 2 | 3 | 0 | 0 | 2 | 1 | trio |
-| case-16 | extreme_ratio | workshop | 1 | 2 | 1 | 0 | 3 | 0 | trio |
+| case-16 | extreme_ratio | workshop | 1 | 2 | 0 | 0 | 2 | 0 | trio |
 | case-17 | huge_crowd | fest | 3 | 3 | 0 | 0 | 2 | 1 | trio |
 | case-18 | huge_crowd | community | 2 | 2 | 0 | 0 | 2 | 0 | trio |
 | case-19 | short_lead | workshop | 1 | 1 | 0 | 0 | 2 | 0 | trio |
@@ -67,7 +67,7 @@
 
 ## What Still Fails
 
-- **Non-Converged Cases (1):** case-16 (1 blocking).
+- **Convergence:** All valid planning briefs converged to 0 deterministic blocking violations within the 3-round budget.
 - **Remaining Non-Blocking Warnings:**
   - **case-06** (Family Sangeet & Acoustic Evening): `SCHEDULE_BUFFER_SHORT`: Transition buffer between "Guest Welcome, Baraat Arrival & Refreshments" (10:15) and "Main Wedding Ceremony & Sacred Rituals" (10:15) is 0 min (minimum 5 min recommended).
 - **Raw Single-Shot Baseline Gaps:** 24/26 valid briefs failed deterministic verification on the first pass without targeted rework or Track A fallback.

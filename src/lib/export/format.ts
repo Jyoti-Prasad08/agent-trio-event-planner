@@ -23,10 +23,10 @@ export function formatTime12h(hhmm: string): string {
     return hhmm;
   }
   const hour24 = Number(match[1]);
-  const minute = match[2];
+  const minute = match[2] ?? "00";
   const period = hour24 >= 12 ? "PM" : "AM";
   const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
-  return `${hour12}:${minute} ${period}`;
+  return `${String(hour12)}:${minute} ${period}`;
 }
 
 /**

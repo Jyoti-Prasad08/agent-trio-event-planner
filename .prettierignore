@@ -1,0 +1,12 @@
+.next/
+node_modules/
+package-lock.json
+tsconfig.tsbuildinfo
+next-env.d.ts
+dist/
+build/
+coverage/
+AGENTS.md
+PROMPTS.md
+eval/dataset.json
+eval/REPORT.md

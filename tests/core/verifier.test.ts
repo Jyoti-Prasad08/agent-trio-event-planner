@@ -69,6 +69,14 @@ function makeBaseInput(overrides: Partial<EventInput> = {}): EventInput {
   };
 }
 
+function atIndex<T>(items: T[], idx: number): T {
+  const item = items[idx];
+  if (item === undefined) {
+    throw new Error(`Expected item at index ${String(idx)}`);
+  }
+  return item;
+}
+
 function makeHealthyPlan(): Plan {
   return {
     budget: [
@@ -191,12 +199,7 @@ describe("dates & archetype helpers", () => {
 
 describe("verifyPlan — healthy baseline", () => {
   it("produces zero violations for a fully compliant plan", () => {
-    const violations = verifyPlan(
-      makeBaseInput(),
-      makeHealthyPlan(),
-      makeTaskGraph(),
-      TODAY
-    );
+    const violations = verifyPlan(makeBaseInput(), makeHealthyPlan(), makeTaskGraph(), TODAY);
     expect(violations).toEqual([]);
   });
 });
@@ -204,12 +207,10 @@ describe("verifyPlan — healthy baseline", () => {
 describe("verifyPlan — budget rules", () => {
   it("flags BUDGET_OVER_CAP as blocking when allocated exceeds cap", () => {
     const plan = makeHealthyPlan();
-    plan.budget[0]!.allocated = 25000; // sum = 55,000 > 50,000
+    atIndex(plan.budget, 0).allocated = 25000; // sum = 55,000 > 50,000
 
     const violations = verifyPlan(makeBaseInput(), plan, makeTaskGraph(), TODAY);
-    const overCap = violations.find(
-      (v) => v.rule === VERIFIER_RULES.BUDGET_OVER_CAP
-    );
+    const overCap = violations.find((v) => v.rule === VERIFIER_RULES.BUDGET_OVER_CAP);
     expect(overCap).toBeDefined();
     expect(overCap?.severity).toBe("blocking");
     expect(overCap?.targetStepId).toBe("step-bud");
@@ -218,7 +219,7 @@ describe("verifyPlan — budget rules", () => {
 
   it("flags BUDGET_NEGATIVE as blocking for negative or non-integer amounts", () => {
     const plan = makeHealthyPlan();
-    plan.budget[0]!.allocated = -100;
+    atIndex(plan.budget, 0).allocated = -100;
 
     const violations = verifyPlan(makeBaseInput(), plan, makeTaskGraph(), TODAY);
     const neg = violations.find((v) => v.rule === VERIFIER_RULES.BUDGET_NEGATIVE);
@@ -242,9 +243,7 @@ describe("verifyPlan — budget rules", () => {
       },
     ];
     const resBelow8 = verifyPlan(input, planBelow8, makeTaskGraph(), TODAY);
-    const vBelow8 = resBelow8.find(
-      (v) => v.rule === VERIFIER_RULES.BUDGET_CONTINGENCY_LOW
-    );
+    const vBelow8 = resBelow8.find((v) => v.rule === VERIFIER_RULES.BUDGET_CONTINGENCY_LOW);
     expect(vBelow8?.severity).toBe("blocking");
 
     // 800 / 10000 = exact 8.00% -> warning (NOT blocking)
@@ -259,9 +258,7 @@ describe("verifyPlan — budget rules", () => {
       },
     ];
     const resExact8 = verifyPlan(input, planExact8, makeTaskGraph(), TODAY);
-    const vExact8 = resExact8.find(
-      (v) => v.rule === VERIFIER_RULES.BUDGET_CONTINGENCY_LOW
-    );
+    const vExact8 = resExact8.find((v) => v.rule === VERIFIER_RULES.BUDGET_CONTINGENCY_LOW);
     expect(vExact8?.severity).toBe("warning");
 
     // 999 / 10000 = 9.99% -> warning
@@ -276,10 +273,9 @@ describe("verifyPlan — budget rules", () => {
       },
     ];
     const res999 = verifyPlan(input, plan999, makeTaskGraph(), TODAY);
-    expect(
-      res999.find((v) => v.rule === VERIFIER_RULES.BUDGET_CONTINGENCY_LOW)
-        ?.severity
-    ).toBe("warning");
+    expect(res999.find((v) => v.rule === VERIFIER_RULES.BUDGET_CONTINGENCY_LOW)?.severity).toBe(
+      "warning"
+    );
 
     // 1000 / 10000 = exact 10.00% -> pass (no contingency violation)
     const planExact10 = makeHealthyPlan();
@@ -300,13 +296,9 @@ describe("verifyPlan — budget rules", () => {
 
   it("flags missing contingency line as blocking", () => {
     const plan = makeHealthyPlan();
-    plan.budget = [
-      { id: "bud-venue", category: "Venue", allocated: 50000, rationale: "Hall" },
-    ];
+    plan.budget = [{ id: "bud-venue", category: "Venue", allocated: 50000, rationale: "Hall" }];
     const violations = verifyPlan(makeBaseInput(), plan, makeTaskGraph(), TODAY);
-    const missing = violations.find(
-      (v) => v.rule === VERIFIER_RULES.BUDGET_CONTINGENCY_LOW
-    );
+    const missing = violations.find((v) => v.rule === VERIFIER_RULES.BUDGET_CONTINGENCY_LOW);
     expect(missing?.severity).toBe("blocking");
     expect(missing?.itemIds).toEqual([]);
   });
@@ -346,15 +338,8 @@ describe("verifyPlan — budget rules", () => {
       }
     );
 
-    const resBlocked = verifyPlan(
-      tightInput,
-      unmitigatedPlan,
-      makeTaskGraph(),
-      TODAY
-    );
-    const vBlocked = resBlocked.find(
-      (v) => v.rule === VERIFIER_RULES.BUDGET_PER_GUEST_MIN
-    );
+    const resBlocked = verifyPlan(tightInput, unmitigatedPlan, makeTaskGraph(), TODAY);
+    const vBlocked = resBlocked.find((v) => v.rule === VERIFIER_RULES.BUDGET_PER_GUEST_MIN);
     expect(vBlocked?.severity).toBe("blocking");
 
     // Now add explicit sponsor / zero-cost / BYO mitigation in checklist
@@ -370,12 +355,7 @@ describe("verifyPlan — budget rules", () => {
       note: "In-kind refreshment sponsorship confirmed",
     });
 
-    const resMitigated = verifyPlan(
-      tightInput,
-      mitigatedPlan,
-      makeTaskGraph(),
-      TODAY
-    );
+    const resMitigated = verifyPlan(tightInput, mitigatedPlan, makeTaskGraph(), TODAY);
     expect(
       resMitigated.find((v) => v.rule === VERIFIER_RULES.BUDGET_PER_GUEST_MIN)
     ).toBeUndefined();
@@ -394,18 +374,44 @@ describe("verifyPlan — budget rules", () => {
     ];
 
     const violations = verifyPlan(weddingInput, plan, makeTaskGraph(), TODAY);
-    const vPerGuest = violations.find(
-      (v) => v.rule === VERIFIER_RULES.BUDGET_PER_GUEST_MIN
-    );
+    const vPerGuest = violations.find((v) => v.rule === VERIFIER_RULES.BUDGET_PER_GUEST_MIN);
     expect(vPerGuest?.severity).toBe("warning");
+    expect(vPerGuest?.targetStepId).toBe("step-bud");
+  });
+
+  it("routes ultra-tight ₹5,000/500-guest feasibility violation to the checklist step ID", () => {
+    const ultraTightInput = makeBaseInput({
+      eventType: "Student Coding Workshop",
+      budget: 5000,
+      guestCount: 500, // ₹10/guest < ₹80 threshold
+    });
+    const plan = makeHealthyPlan();
+    plan.budget = [
+      { id: "bud-venue", category: "Auditorium Waiver", allocated: 0, rationale: "Campus waiver" },
+      { id: "bud-ops", category: "Printing & Badges", allocated: 4500, rationale: "Handouts" },
+      {
+        id: "bud-contingency",
+        category: "Contingency Reserve",
+        allocated: 500,
+        rationale: "10% reserve",
+      },
+    ];
+
+    const violations = verifyPlan(ultraTightInput, plan, makeTaskGraph(), TODAY);
+    const vPerGuest = violations.find((v) => v.rule === VERIFIER_RULES.BUDGET_PER_GUEST_MIN);
+    expect(vPerGuest).toBeDefined();
+    expect(vPerGuest?.severity).toBe("blocking");
+    expect(vPerGuest?.category).toBe("checklist");
+    expect(vPerGuest?.targetStepId).toBe("step-chk");
+    expect(vPerGuest?.itemIds).toEqual(plan.checklist.map((item) => item.id));
   });
 });
 
 describe("verifyPlan — schedule rules", () => {
   it("enforces exact 23:55 end-time boundary and startTime < endTime", () => {
     const planAt2355 = makeHealthyPlan();
-    planAt2355.schedule[2]!.startTime = "23:00";
-    planAt2355.schedule[2]!.endTime = "23:55";
+    atIndex(planAt2355.schedule, 2).startTime = "23:00";
+    atIndex(planAt2355.schedule, 2).endTime = "23:55";
     expect(
       verifyPlan(makeBaseInput(), planAt2355, makeTaskGraph(), TODAY).find(
         (v) => v.rule === VERIFIER_RULES.SCHEDULE_TIME_BOUNDS
@@ -413,20 +419,17 @@ describe("verifyPlan — schedule rules", () => {
     ).toBeUndefined();
 
     const planAt2356 = makeHealthyPlan();
-    planAt2356.schedule[2]!.startTime = "23:00";
-    planAt2356.schedule[2]!.endTime = "23:56";
-    const vBounds = verifyPlan(
-      makeBaseInput(),
-      planAt2356,
-      makeTaskGraph(),
-      TODAY
-    ).find((v) => v.rule === VERIFIER_RULES.SCHEDULE_TIME_BOUNDS);
+    atIndex(planAt2356.schedule, 2).startTime = "23:00";
+    atIndex(planAt2356.schedule, 2).endTime = "23:56";
+    const vBounds = verifyPlan(makeBaseInput(), planAt2356, makeTaskGraph(), TODAY).find(
+      (v) => v.rule === VERIFIER_RULES.SCHEDULE_TIME_BOUNDS
+    );
     expect(vBounds?.severity).toBe("blocking");
     expect(vBounds?.itemIds).toEqual(["sch-wrap"]);
 
     const planReversed = makeHealthyPlan();
-    planReversed.schedule[1]!.startTime = "11:00";
-    planReversed.schedule[1]!.endTime = "10:30";
+    atIndex(planReversed.schedule, 1).startTime = "11:00";
+    atIndex(planReversed.schedule, 1).endTime = "10:30";
     expect(
       verifyPlan(makeBaseInput(), planReversed, makeTaskGraph(), TODAY).find(
         (v) => v.rule === VERIFIER_RULES.SCHEDULE_TIME_BOUNDS
@@ -436,13 +439,11 @@ describe("verifyPlan — schedule rules", () => {
 
   it("detects a 1-minute overlap and cites both overlapping itemIds", () => {
     const plan = makeHealthyPlan();
-    plan.schedule[0]!.startTime = "08:30";
-    plan.schedule[0]!.endTime = "09:31"; // overlaps sch-keynote 09:30-11:00 by 1 minute
+    atIndex(plan.schedule, 0).startTime = "08:30";
+    atIndex(plan.schedule, 0).endTime = "09:31"; // overlaps sch-keynote 09:30-11:00 by 1 minute
 
     const violations = verifyPlan(makeBaseInput(), plan, makeTaskGraph(), TODAY);
-    const overlap = violations.find(
-      (v) => v.rule === VERIFIER_RULES.SCHEDULE_OVERLAP
-    );
+    const overlap = violations.find((v) => v.rule === VERIFIER_RULES.SCHEDULE_OVERLAP);
     expect(overlap?.severity).toBe("blocking");
     expect(overlap?.targetStepId).toBe("step-sch");
     expect(overlap?.itemIds).toEqual(["sch-setup", "sch-keynote"]);
@@ -451,32 +452,26 @@ describe("verifyPlan — schedule rules", () => {
   it("flags missing setup block or setup scheduled after guest-facing block", () => {
     const noSetup = makeHealthyPlan();
     noSetup.schedule = noSetup.schedule.filter((s) => s.category !== "setup");
-    const vMissing = verifyPlan(
-      makeBaseInput(),
-      noSetup,
-      makeTaskGraph(),
-      TODAY
-    ).find((v) => v.rule === VERIFIER_RULES.SCHEDULE_MISSING_SETUP);
+    const vMissing = verifyPlan(makeBaseInput(), noSetup, makeTaskGraph(), TODAY).find(
+      (v) => v.rule === VERIFIER_RULES.SCHEDULE_MISSING_SETUP
+    );
     expect(vMissing?.severity).toBe("blocking");
 
     const lateSetup = makeHealthyPlan();
-    lateSetup.schedule[0]!.startTime = "10:30";
-    lateSetup.schedule[0]!.endTime = "11:00";
-    lateSetup.schedule[1]!.startTime = "09:00";
-    lateSetup.schedule[1]!.endTime = "10:00";
-    const vLate = verifyPlan(
-      makeBaseInput(),
-      lateSetup,
-      makeTaskGraph(),
-      TODAY
-    ).find((v) => v.rule === VERIFIER_RULES.SCHEDULE_MISSING_SETUP);
+    atIndex(lateSetup.schedule, 0).startTime = "10:30";
+    atIndex(lateSetup.schedule, 0).endTime = "11:00";
+    atIndex(lateSetup.schedule, 1).startTime = "09:00";
+    atIndex(lateSetup.schedule, 1).endTime = "10:00";
+    const vLate = verifyPlan(makeBaseInput(), lateSetup, makeTaskGraph(), TODAY).find(
+      (v) => v.rule === VERIFIER_RULES.SCHEDULE_MISSING_SETUP
+    );
     expect(vLate?.severity).toBe("blocking");
     expect(vLate?.itemIds).toEqual(["sch-setup", "sch-keynote"]);
   });
 
   it("checks transition buffer: warning for <5 min on <100 guests, blocking for 0 min on >=100 guests", () => {
     const planZeroGap = makeHealthyPlan();
-    planZeroGap.schedule[0]!.endTime = "09:30"; // 0 min gap before 09:30 keynote
+    atIndex(planZeroGap.schedule, 0).endTime = "09:30"; // 0 min gap before 09:30 keynote
 
     // 80 guests -> warning
     const vSmall = verifyPlan(
@@ -498,7 +493,7 @@ describe("verifyPlan — schedule rules", () => {
 
     // 4 min gap on 100 guests -> warning
     const planFourMin = makeHealthyPlan();
-    planFourMin.schedule[0]!.endTime = "09:26"; // 4 min gap before 09:30
+    atIndex(planFourMin.schedule, 0).endTime = "09:26"; // 4 min gap before 09:30
     const vFourMin = verifyPlan(
       makeBaseInput({ guestCount: 100 }),
       planFourMin,
@@ -512,13 +507,10 @@ describe("verifyPlan — schedule rules", () => {
 describe("verifyPlan — checklist & safety rules", () => {
   it("flags empty owner or invalid dueOffsetDays", () => {
     const plan = makeHealthyPlan();
-    plan.checklist[0]!.owner = "   ";
-    const vOwner = verifyPlan(
-      makeBaseInput(),
-      plan,
-      makeTaskGraph(),
-      TODAY
-    ).find((v) => v.rule === VERIFIER_RULES.CHECKLIST_OWNER_MISSING);
+    atIndex(plan.checklist, 0).owner = "   ";
+    const vOwner = verifyPlan(makeBaseInput(), plan, makeTaskGraph(), TODAY).find(
+      (v) => v.rule === VERIFIER_RULES.CHECKLIST_OWNER_MISSING
+    );
     expect(vOwner?.severity).toBe("blocking");
     expect(vOwner?.targetStepId).toBe("step-chk");
     expect(vOwner?.itemIds).toEqual(["chk-av"]);
@@ -526,24 +518,18 @@ describe("verifyPlan — checklist & safety rules", () => {
 
   it("flags checklist cycles and dangling dependencies", () => {
     const planCycle = makeHealthyPlan();
-    planCycle.checklist[0]!.dependsOn = ["chk-first-aid"];
-    const vCycle = verifyPlan(
-      makeBaseInput(),
-      planCycle,
-      makeTaskGraph(),
-      TODAY
-    ).find((v) => v.rule === VERIFIER_RULES.CHECKLIST_DAG_CYCLE);
+    atIndex(planCycle.checklist, 0).dependsOn = ["chk-first-aid"];
+    const vCycle = verifyPlan(makeBaseInput(), planCycle, makeTaskGraph(), TODAY).find(
+      (v) => v.rule === VERIFIER_RULES.CHECKLIST_DAG_CYCLE
+    );
     expect(vCycle?.severity).toBe("blocking");
     expect(vCycle?.itemIds).toEqual(["chk-av", "chk-first-aid"]);
 
     const planDangling = makeHealthyPlan();
-    planDangling.checklist[1]!.dependsOn = ["chk-missing"];
-    const vDangling = verifyPlan(
-      makeBaseInput(),
-      planDangling,
-      makeTaskGraph(),
-      TODAY
-    ).find((v) => v.rule === VERIFIER_RULES.CHECKLIST_DANGLING_DEP);
+    atIndex(planDangling.checklist, 1).dependsOn = ["chk-missing"];
+    const vDangling = verifyPlan(makeBaseInput(), planDangling, makeTaskGraph(), TODAY).find(
+      (v) => v.rule === VERIFIER_RULES.CHECKLIST_DANGLING_DEP
+    );
     expect(vDangling?.severity).toBe("blocking");
     expect(vDangling?.itemIds).toEqual(["chk-first-aid"]);
   });
@@ -574,15 +560,8 @@ describe("verifyPlan — checklist & safety rules", () => {
     const plan = makeHealthyPlan();
 
     // 99 guests -> NOT required
-    const res99 = verifyPlan(
-      makeBaseInput({ guestCount: 99 }),
-      plan,
-      makeTaskGraph(),
-      TODAY
-    );
-    expect(
-      res99.find((v) => v.rule === VERIFIER_RULES.CHECKLIST_SAFETY_CROWD)
-    ).toBeUndefined();
+    const res99 = verifyPlan(makeBaseInput({ guestCount: 99 }), plan, makeTaskGraph(), TODAY);
+    expect(res99.find((v) => v.rule === VERIFIER_RULES.CHECKLIST_SAFETY_CROWD)).toBeUndefined();
 
     // 100 guests without marshals/permit -> blocking
     const res100Missing = verifyPlan(
@@ -592,8 +571,7 @@ describe("verifyPlan — checklist & safety rules", () => {
       TODAY
     );
     expect(
-      res100Missing.find((v) => v.rule === VERIFIER_RULES.CHECKLIST_SAFETY_CROWD)
-        ?.severity
+      res100Missing.find((v) => v.rule === VERIFIER_RULES.CHECKLIST_SAFETY_CROWD)?.severity
     ).toBe("blocking");
 
     // 100 guests with marshals and permit -> passes
@@ -626,41 +604,28 @@ describe("verifyPlan — checklist & safety rules", () => {
       makeTaskGraph(),
       TODAY
     );
-    expect(
-      res100Ok.find((v) => v.rule === VERIFIER_RULES.CHECKLIST_SAFETY_CROWD)
-    ).toBeUndefined();
+    expect(res100Ok.find((v) => v.rule === VERIFIER_RULES.CHECKLIST_SAFETY_CROWD)).toBeUndefined();
   });
 
   it("requires rain/weather backup for outdoor and hybrid venues, but not indoor", () => {
     const plan = makeHealthyPlan();
 
     expect(
-      verifyPlan(
-        makeBaseInput({ venueType: "indoor" }),
-        plan,
-        makeTaskGraph(),
-        TODAY
-      ).find((v) => v.rule === VERIFIER_RULES.CHECKLIST_SAFETY_WEATHER)
+      verifyPlan(makeBaseInput({ venueType: "indoor" }), plan, makeTaskGraph(), TODAY).find(
+        (v) => v.rule === VERIFIER_RULES.CHECKLIST_SAFETY_WEATHER
+      )
     ).toBeUndefined();
 
     expect(
-      verifyPlan(
-        makeBaseInput({ venueType: "outdoor" }),
-        plan,
-        makeTaskGraph(),
-        TODAY
-      ).find((v) => v.rule === VERIFIER_RULES.CHECKLIST_SAFETY_WEATHER)
-        ?.severity
+      verifyPlan(makeBaseInput({ venueType: "outdoor" }), plan, makeTaskGraph(), TODAY).find(
+        (v) => v.rule === VERIFIER_RULES.CHECKLIST_SAFETY_WEATHER
+      )?.severity
     ).toBe("blocking");
 
     expect(
-      verifyPlan(
-        makeBaseInput({ venueType: "hybrid" }),
-        plan,
-        makeTaskGraph(),
-        TODAY
-      ).find((v) => v.rule === VERIFIER_RULES.CHECKLIST_SAFETY_WEATHER)
-        ?.severity
+      verifyPlan(makeBaseInput({ venueType: "hybrid" }), plan, makeTaskGraph(), TODAY).find(
+        (v) => v.rule === VERIFIER_RULES.CHECKLIST_SAFETY_WEATHER
+      )?.severity
     ).toBe("blocking");
 
     const planWithWeather = makeHealthyPlan();
@@ -695,13 +660,11 @@ describe("verifyPlan — checklist & safety rules", () => {
       TODAY
     );
     expect(
-      violations.find((v) => v.rule === VERIFIER_RULES.CHECKLIST_SAFETY_FIRST_AID)
-        ?.severity
+      violations.find((v) => v.rule === VERIFIER_RULES.CHECKLIST_SAFETY_FIRST_AID)?.severity
     ).toBe("blocking");
-    expect(
-      violations.find((v) => v.rule === VERIFIER_RULES.CHECKLIST_SAFETY_AV)
-        ?.severity
-    ).toBe("warning");
+    expect(violations.find((v) => v.rule === VERIFIER_RULES.CHECKLIST_SAFETY_AV)?.severity).toBe(
+      "warning"
+    );
 
     const workshopViolations = verifyPlan(
       makeBaseInput({ eventType: "Tech Workshop", guestCount: 20 }),
@@ -710,9 +673,7 @@ describe("verifyPlan — checklist & safety rules", () => {
       TODAY
     );
     expect(
-      workshopViolations.find(
-        (v) => v.rule === VERIFIER_RULES.CHECKLIST_SAFETY_AV
-      )?.severity
+      workshopViolations.find((v) => v.rule === VERIFIER_RULES.CHECKLIST_SAFETY_AV)?.severity
     ).toBe("blocking");
   });
 });

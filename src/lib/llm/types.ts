@@ -35,10 +35,9 @@ export interface GenerateStructuredParams<T> {
   maxOutputTokens?: number;
   timeoutMs?: number;
   maxRetries?: number;
+  abortSignal?: AbortSignal | undefined;
 }
 
 export interface LlmClient {
-  generateStructured<T>(
-    params: GenerateStructuredParams<T>
-  ): Promise<LlmCallResult<T>>;
+  generateStructured<T>(params: GenerateStructuredParams<T>): Promise<LlmCallResult<T>>;
 }

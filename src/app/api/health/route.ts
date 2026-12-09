@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
  * GET /api/health
  * Lightweight readiness/liveness probe for Cloud Run and container healthchecks.
  */
-export async function GET(): Promise<NextResponse> {
+export function GET(): NextResponse {
   return NextResponse.json(
     { status: "ok" },
     {

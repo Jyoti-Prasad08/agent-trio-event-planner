@@ -8,11 +8,7 @@ import {
   exportToICS,
   exportToMarkdown,
 } from "../../src/lib/export/exportPlan";
-import {
-  formatDisplayDate,
-  formatInr,
-  formatTime12h,
-} from "../../src/lib/export/format";
+import { formatDisplayDate, formatInr, formatTime12h } from "../../src/lib/export/format";
 
 const TODAY = "2026-12-09";
 
@@ -115,8 +111,8 @@ describe("exportToICS (RFC 5545 + CRLF injection defense)", () => {
 
     const beginMatches = ics.match(/^BEGIN:VEVENT$/gm) ?? [];
     const endMatches = ics.match(/^END:VEVENT$/gm) ?? [];
-    expect(beginMatches.length).toBe(expectedCount);
-    expect(endMatches.length).toBe(expectedCount);
+    expect(beginMatches).toHaveLength(expectedCount);
+    expect(endMatches).toHaveLength(expectedCount);
 
     expect(ics).toContain("BEGIN:VCALENDAR\r\n");
     expect(ics).toContain("END:VCALENDAR\r\n");

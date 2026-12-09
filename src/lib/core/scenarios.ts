@@ -1,4 +1,5 @@
 import { diffDays, parseIsoDateToUtcDay } from "./dates";
+import { MAX_GUEST_COUNT, MIN_BUDGET_INR, MIN_GUEST_COUNT } from "./rulesCatalog";
 import type { EventInput, Plan, TaskGraph, Violation } from "./schemas";
 import { VERIFIER_RULES, verifyPlan } from "./verifier";
 
@@ -15,20 +16,31 @@ export interface ScenarioReport {
   status: ScenarioStatus;
 }
 
-const MAX_GUEST_COUNT = 50000;
-const MIN_GUEST_COUNT = 5;
-const MIN_BUDGET_INR = 1000;
+export interface RunScenariosParams {
+  input: EventInput;
+  plan: Plan;
+  taskGraph: TaskGraph;
+  today: string;
+}
+
+interface ScenarioSpec {
+  id: string;
+  label: string;
+  mutatedInput: EventInput;
+}
+
+interface BaselineMetrics {
+  blockingCount: number;
+  signatures: ReadonlySet<string>;
+  violatedRules: ReadonlySet<string>;
+}
 
 function utcDayToIsoDate(utcDay: number): string {
   const z = utcDay + 719468;
   const era = Math.floor((z >= 0 ? z : z - 146096) / 146097);
   const doe = z - era * 146097;
   const yoe = Math.floor(
-    (doe -
-      Math.floor(doe / 1460) +
-      Math.floor(doe / 36524) -
-      Math.floor(doe / 146096)) /
-      365
+    (doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365
   );
   const y = yoe + era * 400;
   const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
@@ -40,147 +52,125 @@ function utcDayToIsoDate(utcDay: number): string {
 }
 
 function violationSignature(violation: Violation): string {
-  const sortedIds = [...violation.itemIds].sort().join(",");
+  const sortedIds = [...violation.itemIds].sort((a, b) => a.localeCompare(b)).join(",");
   return `${violation.rule}::${violation.severity}::${sortedIds}`;
 }
 
-function evaluateScenario(
-  id: string,
-  label: string,
-  mutatedInput: EventInput,
-  plan: Plan,
-  taskGraph: TaskGraph,
-  today: string,
-  baselineBlockingCount: number,
-  baselineSignatures: ReadonlySet<string>,
-  baselineViolatedRules: ReadonlySet<string>
-): ScenarioReport {
-  const scenarioViolations = verifyPlan(mutatedInput, plan, taskGraph, today);
-  const scenarioBlockingCount = scenarioViolations.filter(
-    (v) => v.severity === "blocking"
-  ).length;
-
-  const newlyBrokenViolations = scenarioViolations.filter(
-    (v) => !baselineSignatures.has(violationSignature(v))
-  );
-
-  const scenarioViolatedRules = new Set(scenarioViolations.map((v) => v.rule));
-  const allRuleIds = Object.values(VERIFIER_RULES);
-  const stillPassingCount = allRuleIds.filter(
-    (rule) => !baselineViolatedRules.has(rule) && !scenarioViolatedRules.has(rule)
-  ).length;
-
-  const hasNewBlocking = newlyBrokenViolations.some(
-    (v) => v.severity === "blocking"
-  );
-  const hasAnyWarning = scenarioViolations.some((v) => v.severity === "warning");
-
-  let status: ScenarioStatus = "resilient";
-  if (scenarioBlockingCount > baselineBlockingCount || hasNewBlocking) {
-    status = "breaks";
-  } else if (
-    scenarioBlockingCount > 0 ||
-    newlyBrokenViolations.length > 0 ||
-    hasAnyWarning
-  ) {
-    status = "at_risk";
+function classifyScenarioStatus(input: {
+  scenarioViolations: Violation[];
+  newlyBroken: Violation[];
+  scenarioBlockingCount: number;
+  baselineBlockingCount: number;
+}): ScenarioStatus {
+  const hasNewBlocking = input.newlyBroken.some((v) => v.severity === "blocking");
+  if (input.scenarioBlockingCount > input.baselineBlockingCount || hasNewBlocking) {
+    return "breaks";
   }
+  const hasWarning = input.scenarioViolations.some((v) => v.severity === "warning");
+  if (input.scenarioBlockingCount > 0 || input.newlyBroken.length > 0 || hasWarning) {
+    return "at_risk";
+  }
+  return "resilient";
+}
 
+function countStillPassingRules(
+  baseline: BaselineMetrics,
+  scenarioViolations: Violation[]
+): number {
+  const scenarioRules = new Set(scenarioViolations.map((v) => v.rule));
+  return Object.values(VERIFIER_RULES).filter(
+    (rule) => !baseline.violatedRules.has(rule) && !scenarioRules.has(rule)
+  ).length;
+}
+
+function evaluateScenario(
+  spec: ScenarioSpec,
+  ctx: RunScenariosParams,
+  baseline: BaselineMetrics
+): ScenarioReport {
+  const scenarioViolations = verifyPlan(spec.mutatedInput, ctx.plan, ctx.taskGraph, ctx.today);
+  const scenarioBlockingCount = scenarioViolations.filter((v) => v.severity === "blocking").length;
+  const newlyBrokenViolations = scenarioViolations.filter(
+    (v) => !baseline.signatures.has(violationSignature(v))
+  );
+  const status = classifyScenarioStatus({
+    scenarioViolations,
+    newlyBroken: newlyBrokenViolations,
+    scenarioBlockingCount,
+    baselineBlockingCount: baseline.blockingCount,
+  });
   return {
-    id,
-    label,
-    mutatedInput,
-    baselineBlockingCount,
+    id: spec.id,
+    label: spec.label,
+    mutatedInput: spec.mutatedInput,
+    baselineBlockingCount: baseline.blockingCount,
     scenarioBlockingCount,
     newlyBrokenViolations,
-    stillPassingCount,
+    stillPassingCount: countStillPassingRules(baseline, scenarioViolations),
     status,
   };
 }
 
-/**
- * Deterministically stress-tests an existing EventInput + Plan against 3 to 4
- * perturbed scenarios (guest surge, budget cut, combined stress, and compressed timeline)
- * using the pure deterministic verifier with zero LLM calls.
- */
-export function runWhatIfScenarios(
-  input: EventInput,
-  plan: Plan,
-  taskGraph: TaskGraph,
-  today: string
-): ScenarioReport[] {
-  const baselineViolations = verifyPlan(input, plan, taskGraph, today);
-  const baselineBlockingCount = baselineViolations.filter(
-    (v) => v.severity === "blocking"
-  ).length;
-  const baselineSignatures = new Set(baselineViolations.map(violationSignature));
-  const baselineViolatedRules = new Set(baselineViolations.map((v) => v.rule));
+function buildCompressedDateSpec(input: EventInput, today: string): ScenarioSpec | null {
+  const daysUntilEvent = diffDays(today, input.eventDate);
+  if (daysUntilEvent <= 2) return null;
+  const compressedDays = Math.max(1, Math.floor(daysUntilEvent * 0.5));
+  const compressedDate = utcDayToIsoDate(parseIsoDateToUtcDay(today) + compressedDays);
+  return {
+    id: "compressed-timeline",
+    label: "Compressed Timeline (-50% days remaining)",
+    mutatedInput: { ...input, eventDate: compressedDate },
+  };
+}
 
+function buildScenarioSpecs(input: EventInput, today: string): ScenarioSpec[] {
   const surgedGuests = Math.min(
     MAX_GUEST_COUNT,
     Math.max(MIN_GUEST_COUNT, Math.round(input.guestCount * 1.2))
   );
   const cutBudget = Math.max(MIN_BUDGET_INR, Math.round(input.budget * 0.85));
-
-  const scenarioSpecs: Array<{
-    id: string;
-    label: string;
-    mutatedInput: EventInput;
-  }> = [
+  const specs: ScenarioSpec[] = [
     {
       id: "guest-surge",
       label: "Guest Surge (+20% guests)",
-      mutatedInput: {
-        ...input,
-        guestCount: surgedGuests,
-      },
+      mutatedInput: { ...input, guestCount: surgedGuests },
     },
     {
       id: "budget-cut",
       label: "Budget Cut (-15% budget)",
-      mutatedInput: {
-        ...input,
-        budget: cutBudget,
-      },
+      mutatedInput: { ...input, budget: cutBudget },
     },
     {
       id: "combined-stress",
       label: "Combined Stress (+20% guests & -15% budget)",
-      mutatedInput: {
-        ...input,
-        guestCount: surgedGuests,
-        budget: cutBudget,
-      },
+      mutatedInput: { ...input, guestCount: surgedGuests, budget: cutBudget },
     },
   ];
+  const compressed = buildCompressedDateSpec(input, today);
+  if (compressed !== null) specs.push(compressed);
+  return specs;
+}
 
-  const daysUntilEvent = diffDays(today, input.eventDate);
-  if (daysUntilEvent > 2) {
-    const compressedDays = Math.max(1, Math.floor(daysUntilEvent * 0.5));
-    const compressedEventDate = utcDayToIsoDate(
-      parseIsoDateToUtcDay(today) + compressedDays
-    );
-    scenarioSpecs.push({
-      id: "compressed-timeline",
-      label: "Compressed Timeline (-50% days remaining)",
-      mutatedInput: {
-        ...input,
-        eventDate: compressedEventDate,
-      },
-    });
-  }
+/**
+ * Deterministically stress-tests an existing EventInput + Plan against 3 to 4
+ * perturbed scenarios using the pure deterministic verifier with zero LLM calls.
+ */
+export function runWhatIfScenarios(
+  ...args: [RunScenariosParams] | [EventInput, Plan, TaskGraph, string]
+): ScenarioReport[] {
+  const ctx: RunScenariosParams =
+    args.length === 1
+      ? args[0]
+      : { input: args[0], plan: args[1], taskGraph: args[2], today: args[3] };
 
-  return scenarioSpecs.map((spec) =>
-    evaluateScenario(
-      spec.id,
-      spec.label,
-      spec.mutatedInput,
-      plan,
-      taskGraph,
-      today,
-      baselineBlockingCount,
-      baselineSignatures,
-      baselineViolatedRules
-    )
+  const baselineViolations = verifyPlan(ctx.input, ctx.plan, ctx.taskGraph, ctx.today);
+  const baseline: BaselineMetrics = {
+    blockingCount: baselineViolations.filter((v) => v.severity === "blocking").length,
+    signatures: new Set(baselineViolations.map(violationSignature)),
+    violatedRules: new Set(baselineViolations.map((v) => v.rule)),
+  };
+
+  return buildScenarioSpecs(ctx.input, ctx.today).map((spec) =>
+    evaluateScenario(spec, ctx, baseline)
   );
 }
